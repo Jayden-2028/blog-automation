@@ -4,7 +4,7 @@
 // 원고 번호(1~3)를 라벨로 바꾸는 것은 여기서 한다(trialOrder) - 클라이언트는 번호만 안다.
 // 기록은 한 번만 된다(이미 있으면 거절) - 라벨이 공개된 뒤 바꾸면 블라인드 평가가 오염된다.
 
-import { VIABILITIES, readWriterTrial } from "./writerTrialTypes.js";
+import { VIABILITIES, isShowableVariant, readWriterTrial } from "./writerTrialTypes.js";
 import type { TrialPaneKey, TrialPick, Viability, WriterTrial } from "./writerTrialTypes.js";
 import { trialOrder } from "./writerTrialView.js";
 
@@ -44,7 +44,7 @@ export async function applyTrialPick(request: TrialPickRequest, deps: ApplyTrial
   const order = trialOrder(request.jobId);
   const keyOf = (n: number): TrialPaneKey => order[n - 1];
   const picked = keyOf(request.picked);
-  const available = new Set<TrialPaneKey>(["current", ...(["g1", "g2"] as const).filter((k) => trial.variants?.[k]?.status === "done")]);
+  const available = new Set<TrialPaneKey>(["current", ...(["g1", "g2"] as const).filter((k) => isShowableVariant(trial.variants?.[k]))]);
   if (!available.has(picked)) return { status: "failed", reason: "만들어지지 않은 원고는 고를 수 없습니다" };
 
   const viability: Partial<Record<TrialPaneKey, Viability>> = {};

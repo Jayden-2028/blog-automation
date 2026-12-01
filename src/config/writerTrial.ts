@@ -28,6 +28,15 @@ export function writerTrialKindOf(job: { category: string | null; metadata?: unk
 
 /** 사실 검수 모델. 맥미니 codex 기본(~/.codex/config.toml)도 gpt-6-sol이지만 명시한다. */
 export const DEFAULT_WRITER_TRIAL_REVIEW_MODEL = "gpt-6-sol";
+/**
+ * 사실 검수에 쓸 codex 실행 파일(선택). 2026-12-01 리허설 실측: 맥미니 brew codex 0.159.2는 웹 검색이
+ * "timed out negotiating with the code-mode host"로 실패하고, ChatGPT 앱에 든 codex(0.171)는 된다.
+ * 다른 Codex 작업(scenepick·조사)에 영향을 주지 않으려고 검수만 따로 바꿀 수 있게 둔다. 비면 기존 해석(CODEX_CLI_PATH 등).
+ */
+export function writerTrialReviewCodexBinary(raw: string | undefined = process.env.WRITER_TRIAL_CODEX_CLI_PATH): string | undefined {
+  return (raw ?? "").trim() || undefined;
+}
+
 export function writerTrialReviewModel(raw: string | undefined = process.env.WRITER_TRIAL_REVIEW_MODEL): string {
   return (raw ?? "").trim() || DEFAULT_WRITER_TRIAL_REVIEW_MODEL;
 }

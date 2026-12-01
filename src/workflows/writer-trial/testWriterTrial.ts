@@ -144,17 +144,27 @@ async function main(): Promise<void> {
     const seen: RunHeadlessCodexOptions[] = [];
     const ok = await reviewManuscript({ title: "t", body }, {
       model: "gpt-6-sol",
-      runCodex: async (o) => (seen.push(o), { ok: true, durationMs: 1000, data: { claims: [{ claim: "방영 연도", verdict: "wrong", evidence_urls: [], original_sentence: "2020년에 방영됐다.", replacement_sentence: "2021년에 방영된 것으로 알려졌다.", risky: false }] } }),
+      runCodex: async (o) => (seen.push(o), { ok: true, durationMs: 1000, data: { claims: [{ claim: "방영 연도", verdict: "wrong", evidence_urls: ["https://r"], original_sentence: "2020년에 방영됐다.", replacement_sentence: "2021년에 방영된 것으로 알려졌다.", risky: false }] } }),
     });
     assert(seen[0].model === "gpt-6-sol" && seen[0].search === true && seen[0].prompt.includes("단서 문구로 바꾸지 않는다"), "Codex 호출: 모델·웹 검색·단서 금지 지시");
     assert(ok.review.hedgeBefore === 0 && ok.review.hedgeAfter === 1 && ok.review.warnings.some((w) => w.includes("단서 문구")), "단서 문구 증가 경고");
     assert(ok.review.warnings.some((w) => w.includes("변경률")) === (ok.review.changeRate > 0.15), "변경률 경고 일관");
-    const big = await reviewManuscript({ title: "t", body: "가나다라마바사 하나." }, { runCodex: async () => ({ ok: true, durationMs: 1, data: { claims: [{ claim: "c", verdict: "wrong", evidence_urls: [], original_sentence: "가나다라마바사 하나.", replacement_sentence: "완전히 다른 문장.", risky: false }] } }) });
+    const big = await reviewManuscript({ title: "t", body: "가나다라마바사 하나." }, { runCodex: async () => ({ ok: true, durationMs: 1, data: { claims: [{ claim: "c", verdict: "wrong", evidence_urls: ["https://r"], original_sentence: "가나다라마바사 하나.", replacement_sentence: "완전히 다른 문장.", risky: false }] } }) });
     assert(big.review.changeRate === 1 && big.review.warnings.some((w) => w.includes("변경률")), "변경률 15% 초과 경고");
     const failed = await reviewManuscript({ title: "t", body }, { runCodex: async () => ({ ok: false, durationMs: 5, error: "codex 종료 코드 1" }) });
     assert(failed.body === body && failed.review.error && failed.review.warnings[0].includes("검수 실패"), "검수 실패는 원고 그대로 + 사유");
     const badShape = await reviewManuscript({ title: "t", body }, { runCodex: async () => ({ ok: true, durationMs: 5, data: { nope: 1 } }) });
     assert(badShape.body === body && Boolean(badShape.review.error), "주장표 모양이 깨지면 실패 처리");
+    const noSearch = await reviewManuscript({ title: "t", body }, {
+      binary: "/x/codex",
+      runCodex: async (o) => (seen.push(o), { ok: true, durationMs: 5, data: { claims: [{ claim: "검색 실패로 검증 못 함", verdict: "unsupported", evidence_urls: [], original_sentence: "2020년에 방영됐다.", replacement_sentence: null, risky: true }] } }),
+    });
+    assert(noSearch.body === body && noSearch.review.deletedCount === 0 && Boolean(noSearch.review.error) && noSearch.review.error!.includes("근거 URL"), "근거 URL 0건 = 검색 안 된 검수, 반영 안 함");
+    assert(seen.at(-1)?.binary === "/x/codex" && seen.at(-1)?.isolated === true, "검수용 codex 바이너리 지정 + 격리 실행");
+    const allUnsupported = await reviewManuscript({ title: "t", body }, { runCodex: async () => ({ ok: true, durationMs: 5, data: { claims: [{ claim: "x", verdict: "unsupported", evidence_urls: ["https://r"], original_sentence: "2020년에 방영됐다.", replacement_sentence: null, risky: true }] } }) });
+    assert(allUnsupported.body === body && Boolean(allUnsupported.review.error), "맞음·틀림 판정 0건도 검색 안 된 검수로 본다");
+    const empty = await reviewManuscript({ title: "t", body }, { runCodex: async () => ({ ok: true, durationMs: 5, data: { claims: [] } }) });
+    assert(empty.body === body && !empty.review.error, "주장 0건은 실패가 아니다");
     console.log("✅ 사실 검수 - 고침·위험 삭제·단서/변경률 경고·실패");
   }
 
@@ -285,6 +295,11 @@ async function main(): Promise<void> {
     const failedTrial: WriterTrial = { ...trial, variants: { g1: { status: "failed", startedAt: "s", finishedAt: "f", durationMs: 1, error: "한도" }, g2: variant() } };
     const fv = toTrialPageView(JOB_ID, failedTrial, cur)!;
     assert(fv.panes.filter((p) => !p.available).length === 1 && fv.panes.find((p) => !p.available)?.error === "한도", "실패한 원고는 사유와 함께 비활성");
+    const rf = variant();
+    const reviewFailedTrial: WriterTrial = { ...trial, variants: { g1: { ...rf, review: { ...rf.review!, error: "근거 URL 없음" } }, g2: variant({ body: "G2 본문이다.", rawBody: "G2 본문이다." }) } };
+    const rfv = toTrialPageView(JOB_ID, reviewFailedTrial, cur)!;
+    const rfPane = rfv.panes.find((p) => !p.available);
+    assert(rfv.panes.filter((p) => !p.available).length === 1 && rfPane?.error?.includes("사실 검수가 실패") === true && !JSON.stringify(rfv).includes("원문 문장이다"), "검수 실패 원고는 블라인드에 안 보인다");
 
     // 덧입힘
     const entry = (id: string): ManuscriptTopicEntry => ({ jobId: id, keyword: `k-${id}`, category: "entertainment", date: "2026-12-01", readyAt: "2026-12-01T02:00:00Z", manuscript: { title: "현행 제목", searchDescription: null, slug: null, tags: [], body: cur.body, imagePrompts: [], images: [], filePath: "x" } });
