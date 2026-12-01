@@ -1,0 +1,71 @@
+// writer 2단계 시험의 제미나이 프롬프트(G1·G2). **의도적으로 zero-base다** - 저장소의 작성 규격(researcher.md, writer.md,
+// core-rules.md, style/*, rules/*, seo-guide, 금지 표현·분량·구조·어조 지침)을 import하거나 인라인하지 않는다.
+// 사용자 한 줄 지시문 + 발행본 예시 + (G2만) 운영 조사 파일이 전부다. testWriterTrial.ts가 규격 문장 혼입을 대조한다.
+//
+// G1: 조사 호출(자체 조사) -> 집필 호출.  G2: 보강 검색 호출(운영 조사 파일에서 부족한 것만) -> 집필 호출.
+
+import type { WriterTrialKind } from "../../config/writerTrial.js";
+import type { GeminiPersonExample } from "../gemini-person/geminiPersonPrompts.js";
+
+/** 설계 §2의 사용자 한 줄 지시문. [주제]는 job 키워드(= 브리프가 만들어진 주제)다. */
+export function trialInstruction(kind: WriterTrialKind, topic: string): string {
+  return kind === "person"
+    ? `${topic} 최근 소식과 이전 작품 내용, 배역, 화제, 이슈 총 정리 (원고 글자 상한 없음)`
+    : `${topic} 새 소식과 이전 내용, 출연자, 화제, 이슈 총 정리 (원고 글자 상한 없음)`;
+}
+
+const RESEARCH_TAIL = "필요한 자료를 직접 판단해 조사하고 정리하라. 출처 URL을 남겨라.";
+const OUTPUT_CONTRACT =
+  "출력 형식은 이것만 지켜라. 첫 줄은 `# 제목`이고, 그 아래부터 마크다운 본문이다. 그 밖의 설명이나 인사말은 붙이지 마라.";
+
+/** G1 호출 1: 자체 조사. */
+export function buildG1ResearchPrompt(kind: WriterTrialKind, topic: string): string {
+  return [`네이버 블로그 글을 쓰려 한다. 주제 요청은 다음과 같다.`, trialInstruction(kind, topic), RESEARCH_TAIL].join("\n");
+}
+
+/** G2 호출 1: 운영 조사 파일을 주고 **부족한 부분만** 웹 검색으로 보강하게 한다. */
+export function buildG2SupplementPrompt(kind: WriterTrialKind, topic: string, researchFile: string): string {
+  return [
+    "네이버 블로그 글을 쓰려 한다. 주제 요청은 다음과 같다.",
+    trialInstruction(kind, topic),
+    "아래에 이미 조사된 자료가 있다. 이 자료로 충분한 부분은 다시 찾지 말고, 요청에 비해 부족하거나 빠진 부분만 웹 검색으로 조사해 정리하라. 출처 URL을 남겨라.",
+    "",
+    "[이미 조사된 자료]",
+    researchFile,
+  ].join("\n");
+}
+
+function exampleBlock(kind: WriterTrialKind, examples: readonly GeminiPersonExample[]): string[] {
+  if (examples.length === 0) return [];
+  const label = kind === "person" ? "인물 글" : "엔터 글";
+  return [
+    "",
+    `아래는 이 블로그에 실제로 발행된 ${label} ${examples.length}편이다. 이 블로그의 글이 어떤 문체와 구성으로 쓰이는지 참고하라.`,
+    "다만 다른 주제의 글이니 내용(사실·작품·수치)은 가져오지 말고, 사실은 아래 조사 자료만 따른다.",
+    ...examples.flatMap((ex, i) => ["", `[발행본 예시 ${i + 1}]`, ex.title ? `제목: ${ex.title}` : "", ex.body].filter((line) => line !== "")),
+  ];
+}
+
+/** 집필 호출(G1·G2 공통 모양). G2는 운영 조사 파일과 보강 노트를 함께 준다. */
+export function buildTrialWritePrompt(input: {
+  kind: WriterTrialKind;
+  topic: string;
+  researchNotes: string;
+  /** G2일 때만: 운영 조사 파일. */
+  operationalResearch?: string;
+  examples?: readonly GeminiPersonExample[];
+}): string {
+  const materials = input.operationalResearch
+    ? ["[조사 자료 1 - 기존 조사]", input.operationalResearch, "", "[조사 자료 2 - 보강 조사]", input.researchNotes]
+    : ["[조사 자료]", input.researchNotes];
+  return [
+    "아래 자료를 바탕으로 네이버 블로그 글을 한국어로 써라. 주제 요청은 다음과 같다.",
+    trialInstruction(input.kind, input.topic),
+    "글의 구성, 분량, 어조는 네가 판단해서 정한다.",
+    "",
+    OUTPUT_CONTRACT,
+    ...exampleBlock(input.kind, input.examples ?? []),
+    "",
+    ...materials,
+  ].join("\n");
+}

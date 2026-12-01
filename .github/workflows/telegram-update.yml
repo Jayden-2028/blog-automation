@@ -86,6 +86,9 @@ jobs:
           # 인물 제미나이 그림자 트랙(2026-11-19) 끄는 스위치 - dispatchResearch가 person job마다 job-gemini-person.yml을 쏜다.
           # 미설정·빈 값 = 켜짐, false = 끔.
           PERSON_GEMINI_SHADOW: ${{ vars.PERSON_GEMINI_SHADOW }}
+          # writer 2단계 시험(2026-12, WRITER-STAGE2) 켜는 스위치 - dispatchResearch가 엔터 계열 job에 writerTrial 표식을 남긴다.
+          # 미설정·빈 값 = 꺼짐, true = 켬. 맥미니 폴러는 맥 .env의 같은 이름 값을 읽는다 - 둘 다 켜야 돈다.
+          WRITER_TRIAL: ${{ vars.WRITER_TRIAL }}
           BLOGGER_ENABLED: ${{ vars.BLOGGER_ENABLED }}
           BLOGGER_CLIENT_ID: ${{ secrets.BLOGGER_CLIENT_ID }}
           BLOGGER_CLIENT_SECRET: ${{ secrets.BLOGGER_CLIENT_SECRET }}

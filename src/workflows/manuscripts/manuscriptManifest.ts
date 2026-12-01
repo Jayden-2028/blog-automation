@@ -25,6 +25,7 @@ import type { ArticleJobRow, ManuscriptManifestTopicRow } from "../../types/data
 import { DEFAULT_TRACK, parseTrack } from "../../notifications/telegramTracks.js";
 import type { Track } from "../../notifications/telegramTracks.js";
 import type { GeminiShadow } from "../gemini-person/geminiShadowTypes.js";
+import type { WriterTrial } from "../writer-trial/writerTrialTypes.js";
 
 /** 자동 생성된 이미지 1장. index는 본문 [IMAGE: ] 마커 순서(1부터)와 일치한다. */
 export type ManuscriptImage = {
@@ -137,6 +138,8 @@ export type ManuscriptEntry = {
    * 메모리에서 덧입는다. saveManifest가 떼어 내므로 manifest 행에는 남지 않는다.
    */
   geminiShadow?: GeminiShadow | null;
+  /** writer 2단계 시험(2026-12, workflows/writer-trial). geminiShadow와 같이 **저장하지 않고** 페이지를 쓸 때만 덧입는다. */
+  writerTrial?: WriterTrial | null;
   /**
    * 근거 자료 목록(2026-11-21, scenepick). 뷰어가 본문 밖 "출처" 칸에 보여준다 - 본문 복사·이미지 받기에 섞이지 않게
    * body와 따로 둔다(네이버에 붙여넣는 글에는 참고 링크를 넣지 않는다). 다른 트랙은 비어 있다.
@@ -251,8 +254,8 @@ export async function loadManifest(): Promise<ManuscriptManifest> {
  * 방식이었다면 재현됐을 유실을 원천적으로 막는다.
  */
 export function withoutGeminiShadow(entry: ManuscriptEntry): ManuscriptEntry {
-  if (!("geminiShadow" in entry)) return entry;
-  const { geminiShadow: _dropped, ...rest } = entry;
+  if (!("geminiShadow" in entry) && !("writerTrial" in entry)) return entry;
+  const { geminiShadow: _dropped, writerTrial: _dropped2, ...rest } = entry;
   return rest;
 }
 
