@@ -154,7 +154,7 @@ function envelope(over: Record<string, unknown> = {}): string {
   assert(!timeout.ok && timeout.error.includes("15분"), "타임아웃");
   const noBin = await runAgy({ prompt: "x", executor: exec({ spawnError: "spawn agy ENOENT" }) });
   assert(!noBin.ok && noBin.error.includes("PATH"), "agy가 없으면 PATH 안내");
-  assert(agyExtraArgs(" --mode  plan ").join("|") === "--mode|plan" && agyExtraArgs("").length === 0 && geminiPersonModel("  ") === "gemini-3.8-flash-high" && geminiPersonModel(undefined) === "gemini-3.8-flash-high" && geminiPersonModel("m") === "m", "env 파서");
+  assert(agyExtraArgs(" --mode  plan ").join("|") === "--mode|plan" && agyExtraArgs("").length === 0 && geminiPersonModel("  ") === "gemini-4-carbon-high" && geminiPersonModel(undefined) === "gemini-4-carbon-high" && geminiPersonModel("m") === "m", "env 파서");
   console.log("✅ agy 러너: 봉투·인자·인증 오류·타임아웃·빈 임시 폴더·권한 우회 없음");
 }
 
@@ -230,7 +230,7 @@ function harness(options: { job?: ArticleJobRow | null; responses?: RunAgyResult
   assert(stored.usage?.research?.thinkingTokens === 1000 && stored.usage.totalTokens === 5000, "토큰만 기록(합계 5000)");
   assert(!JSON.stringify(stored.usage).includes("cost"), "금액 필드가 없다(구독)");
   assert(stored.exampleCount === 1 && h.prompts[1].includes("[발행본 예시 1]") && !h.prompts[0].includes("발행본 예시"), "예시는 집필에만 들어가고 수가 기록된다");
-  assert(h.calls.length === 2 && h.calls.every((c) => c.extraArgs?.join(" ") === "--mode plan" && c.model === "gemini-3.8-flash-high"), "두 호출, 기본 모델 gemini-3.8-flash-high 고정, 추가 인자 전달");
+  assert(h.calls.length === 2 && h.calls.every((c) => c.extraArgs?.join(" ") === "--mode plan" && c.model === "gemini-4-carbon-high"), "두 호출, 기본 모델 gemini-4-carbon-high 고정, 추가 인자 전달");
   assert(h.prompts[1].includes("조사 노트") && !h.prompts.join("\n").includes("[IMAGE"), "집필 프롬프트에 노트가 실리고 이미지 마커 요청이 없다");
   assert(h.prompts[0].includes("출처 URL을 남겨라"), "조사 프롬프트는 출처 URL을 요구한다");
   assert(h.refreshes === 0 && h.notices.length === 0 && result.status === "done" && result.refresh === "no_page", "페이지가 아직 없으면 저장만 한다");
