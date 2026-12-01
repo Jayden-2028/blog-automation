@@ -124,3 +124,11 @@ export function readWriterTrial(metadata: unknown): WriterTrial | null {
   const value = raw as Partial<WriterTrial>;
   return typeof value.requestedAt === "string" ? (value as WriterTrial) : null;
 }
+
+/**
+ * 블라인드에 보여 줄 수 있는 원고인가. 사실 검수가 실패한 원고는 검수 전 그대로라 보여 주지 않는다
+ * (설계 §2 "제미나이 두 편은 사실 검수를 거친 뒤 보여 준다"). 집계는 reviewFailed로 따로 센다.
+ */
+export function isShowableVariant(v: TrialVariant | undefined): boolean {
+  return Boolean(v && v.status === "done" && v.body && !v.review?.error);
+}

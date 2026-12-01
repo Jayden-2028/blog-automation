@@ -11,7 +11,7 @@ import { parseGeminiBody } from "../gemini-person/geminiShadowView.js";
 import type { GeminiBodyBlock } from "../gemini-person/geminiShadowView.js";
 import type { ManuscriptManifest } from "../manuscripts/manuscriptManifest.js";
 import { parseManuscriptBlocks } from "../manuscripts/parseManuscriptBlocks.js";
-import { readWriterTrial, TRIAL_PANES } from "./writerTrialTypes.js";
+import { isShowableVariant, readWriterTrial, TRIAL_PANES } from "./writerTrialTypes.js";
 import type { FactClaim, TrialPaneKey, TrialPick, WriterTrial } from "./writerTrialTypes.js";
 
 /** job id 기반 결정적 순서. 같은 job이면 언제 다시 그려도 같다. 순수 함수. */
@@ -94,8 +94,9 @@ export function toTrialPageView(
       return view;
     }
     const v = variants[key];
-    if (!v || v.status !== "done" || !v.body) {
-      return { n, available: false, title: "", blocks: [], charCount: 0, error: v?.error ?? "생성되지 않았습니다", ...(pick ? { label: PANE_LABEL[key] } : {}) };
+    if (!v || !v.body || !isShowableVariant(v)) {
+      const error = v?.status === "done" && v.review?.error ? `사실 검수가 실패해 보여 주지 않습니다(${v.review.error})` : (v?.error ?? "생성되지 않았습니다");
+      return { n, available: false, title: "", blocks: [], charCount: 0, error, ...(pick ? { label: PANE_LABEL[key] } : {}) };
     }
     const view: TrialPaneView = { n, available: true, title: v.title ?? "", blocks: parseGeminiBody(v.body), charCount: charCount(v.body), error: null };
     if (pick) {
@@ -137,16 +138,24 @@ export function toTrialPageView(
 export type LoadTrials = (jobIds: string[]) => Promise<Map<string, WriterTrial>>;
 
 /** job.metadata->writerTrial 조각만 읽는다(표식 있는 행만 - 나머지는 null이라 egress가 거의 없다). */
+/** 시험은 1~2주·수십 건이다. 넉넉히 잡는다. */
+const TRIAL_LOAD_LIMIT = 300;
+
 export const loadWriterTrialsFromDb: LoadTrials = async (jobIds) => {
   const out = new Map<string, WriterTrial>();
   if (jobIds.length === 0) return out;
+  // id 목록을 .in()에 싣지 않는다 - manifest가 638건이면 URL이 약 23KB가 돼 운영 조회가 실패했다(2026-12-01
+  // manuscripts-refresh 두 번). 시험 표식이 있는 행만 최근순으로 읽고 manifest에 있는 id만 남긴다.
+  const wanted = new Set(jobIds);
   const { data, error } = await supabase
     .from("article_jobs")
     .select("id, writerTrial:metadata->writerTrial")
-    .in("id", jobIds)
-    .not("metadata->writerTrial", "is", null);
-  if (error) throw error;
+    .not("metadata->writerTrial", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(TRIAL_LOAD_LIMIT);
+  if (error) throw new Error(`writerTrial 조회 실패: ${error.message ?? JSON.stringify(error)}`);
   for (const row of (data ?? []) as unknown as { id: string; writerTrial: unknown }[]) {
+    if (!wanted.has(row.id)) continue;
     const trial = readWriterTrial({ writerTrial: row.writerTrial });
     if (trial) out.set(row.id, trial);
   }

@@ -6,7 +6,7 @@
 //  - 단서 문구("확인되지 않았다/알려졌다/보도됐다/~라는 말이 있다")로 바꾸는 수정은 금지다. 코드는 거부하지 않고
 //    검수 전후 개수를 세어 늘면 경고한다. 변경률이 15%를 넘어도 경고한다.
 
-import { writerTrialReviewModel } from "../../config/writerTrial.js";
+import { writerTrialReviewCodexBinary, writerTrialReviewModel } from "../../config/writerTrial.js";
 import { runHeadlessCodex } from "../../services/llm/runHeadlessCodex.js";
 import type { RunHeadlessCodexOptions, RunHeadlessCodexResult } from "../../services/llm/runHeadlessCodex.js";
 import type { FactClaim, FactReview, FactVerdict } from "./writerTrialTypes.js";
@@ -143,7 +143,7 @@ export function changeRate(before: string, after: string): number {
   return total === 0 ? 0 : changed / total;
 }
 
-export type ReviewDeps = { runCodex?: (options: RunHeadlessCodexOptions) => Promise<RunHeadlessCodexResult>; model?: string };
+export type ReviewDeps = { runCodex?: (options: RunHeadlessCodexOptions) => Promise<RunHeadlessCodexResult>; model?: string; binary?: string };
 
 /** 검수 한 번. 던지지 않는다 - 실패하면 error를 담고 body는 검수 전 그대로다. */
 export async function reviewManuscript(
@@ -157,10 +157,16 @@ export async function reviewManuscript(
     body: input.body,
     review: { model, durationMs, claims: [], wrongCount: 0, unsupportedCount: 0, fixedCount: 0, deletedCount: 0, hedgeBefore, hedgeAfter: hedgeBefore, changeRate: 0, warnings: ["검수 실패 - 검수 전 원고 그대로입니다"], error },
   });
-  const result = await run({ prompt: buildFactReviewPrompt(input.title, input.body), outputSchema: OUTPUT_SCHEMA, search: true, timeoutMs: FACT_REVIEW_TIMEOUT_MS, model });
+  const result = await run({ prompt: buildFactReviewPrompt(input.title, input.body), outputSchema: OUTPUT_SCHEMA, search: true, timeoutMs: FACT_REVIEW_TIMEOUT_MS, model, binary: deps.binary ?? writerTrialReviewCodexBinary(), isolated: true });
   if (!result.ok) return fail(result.error, result.durationMs);
   const parsed = parseClaims(result.data);
   if (!parsed) return fail("검수 응답에서 주장표를 읽지 못했다", result.durationMs);
+  // 근거 URL이 하나도 없으면 웹 검색이 안 된 검수다(2026-12-01 리허설: 검색 실패인데 34건을 전부 "근거 없음"으로 매겨
+  // 위험 문장 23개를 지웠다 - 변경률 28%). 그런 판정은 반영하지 않고 검수 전 원고를 그대로 둔다.
+  // 맞음·틀림 판정이 하나도 없어도 같다 - 검색이 됐다면 구체적 주장 중 몇 개는 확인된다.
+  if (parsed.length > 0 && (!parsed.some((c) => c.evidenceUrls.length > 0) || !parsed.some((c) => c.verdict !== "unsupported"))) {
+    return fail(`주장 ${parsed.length}건에 근거 URL이나 맞음·틀림 판정이 없다 - 웹 검색이 안 된 검수로 보고 반영하지 않았다`, result.durationMs);
+  }
 
   const applied = applyClaims(input.body, parsed);
   const hedgeAfter = countHedges(applied.body);
