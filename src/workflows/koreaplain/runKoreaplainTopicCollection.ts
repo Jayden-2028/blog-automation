@@ -45,6 +45,7 @@ import {
 import type { SendKeywordNotificationResult } from "../../types/keywordNotification.js";
 import { KOREAPLAIN_TRACK } from "../../config/koreaplainTrack.js";
 import { koreaplainJobTopics, koreaplainProposalRuns } from "./koreaplainExistingTopics.js";
+import { buildDishCandidate, dishBlocklist, isBlockedDish, selectDishes } from "./koreaplainDishes.js";
 
 export const KOREAPLAIN_JOB_KIND = "kscene_topic";
 
@@ -75,8 +76,11 @@ export type RunKoreaplainTopicCollectionOptions = {
   redditCredentials?: RedditCredentials | null;
   /** 구글 트렌드(US) 급상승어 조회. 테스트 주입. 실패해도 무시한다. */
   fetchTrendTerms?: () => Promise<string[]>;
-  /** 이미 쓴/제안한 주제 목록. 테스트 주입. 배열이면 경고 없음으로 본다. */
-  loadExistingTopics?: () => Promise<string[] | ExistingTopicsResult>;
+  /**
+   * 이미 쓴/제안한 주제 목록. 테스트 주입. 배열이면 경고 없음으로 보고, 음식 모드에서는 전부 job 키워드로 본다.
+   * 인자는 제안 기억 기간(일) - 음식 모드는 foodProposalMemoryDays, 생활 모드는 proposalMemoryDays.
+   */
+  loadExistingTopics?: (proposalMemoryDays: number) => Promise<string[] | ExistingTopicsResult>;
   /** 저장·알림. 테스트 주입. */
   save?: typeof saveRankingHistory;
   notify?: typeof sendKeywordNotification;
@@ -129,9 +133,15 @@ export function dayIndexOf(date: Date): number {
 const JOB_MEMORY_LIMIT = 1500;
 const RUN_MEMORY_LIMIT = 400;
 
-export type ExistingTopicsResult = { topics: string[]; warnings: string[] };
+/**
+ * topics = job 키워드 + 기억 기간 안 제안(생활 모드는 이 하나로 본다). 음식 모드(2026-12-02)는 둘을 나눠 본다 - job이 된 음식은
+ * 묶음째, 제안만 된 음식은 그 항목만 막는다(koreaplainDishes.ts). 나눈 값이 없으면 topics 전부를 job 키워드로 본다(보수적).
+ */
+export type ExistingTopicsResult = { topics: string[]; warnings: string[]; jobTopics?: string[]; proposalTopics?: string[] };
 
-async function defaultLoadExistingTopics(): Promise<ExistingTopicsResult> {
+async function defaultLoadExistingTopics(
+  proposalMemoryDays: number = KOREAPLAIN_TOPIC_CONFIG.proposalMemoryDays
+): Promise<ExistingTopicsResult> {
   // 기발행·진행 중 job의 키워드 + 최근 N일간 제안했던 주제. DB 접근은 동적 import로 둔다(순수 테스트가 Supabase를
   // 로드하지 않게 - 이 파일의 다른 함수는 주입으로 대체된다).
   const [{ ArticleJobRepository }, { listRecentDiscoveryRuns }, { listKeywordRankingsByRunId }] = await Promise.all([
@@ -156,21 +166,22 @@ async function defaultLoadExistingTopics(): Promise<ExistingTopicsResult> {
   if (jobRows.length >= JOB_MEMORY_LIMIT) {
     warnings.push(`⚠️ 기발행 기억 창이 잘렸습니다(job ${JOB_MEMORY_LIMIT}건 상한) — 오래된 발행분이 다시 올라올 수 있습니다`);
   }
-  const topics: string[] = koreaplainJobTopics(jobRows);
+  const jobTopics: string[] = koreaplainJobTopics(jobRows);
 
   // 2) 제안 기억(기간 제한 있음).
-  const cutoff = Date.now() - KOREAPLAIN_TOPIC_CONFIG.proposalMemoryDays * 24 * 60 * 60 * 1000;
+  const cutoff = Date.now() - proposalMemoryDays * 24 * 60 * 60 * 1000;
   // 하루 run이 4건(엔터 1·핫스타 1·사회 1·koreaplain 1, 2026-10-11 개편)이라 제안 기억 기간(60일)을 덮으려면
   // 240건 넘게 읽어야 한다(전에는 하루 5건 = 300건). 그 가정이 깨지면 koreaplainProposalRuns가 경고를 낸다.
   const runs = await listRecentDiscoveryRuns(RUN_MEMORY_LIMIT);
   const { runIds, warnings: runWarnings } = koreaplainProposalRuns(runs, cutoff, RUN_MEMORY_LIMIT);
   warnings.push(...runWarnings);
 
+  const proposalTopics: string[] = [];
   for (const runId of runIds) {
     const rankings = await listKeywordRankingsByRunId(runId);
-    topics.push(...rankings.map((row) => row.keyword));
+    proposalTopics.push(...rankings.map((row) => row.keyword));
   }
-  return { topics, warnings };
+  return { topics: [...jobTopics, ...proposalTopics], jobTopics, proposalTopics, warnings };
 }
 
 /** 레딧 검색어: 시드에서 korea/korean/south를 뺀다(r/Living_in_Korea 질문은 "korea"를 잘 안 쓴다). */
@@ -241,10 +252,12 @@ export async function runKoreaplainTopicCollection(
   const notify = options.notify ?? sendKeywordNotification;
 
   const mode = options.mode ?? KOREAPLAIN_TOPIC_CONFIG.topicMode;
+  if (mode === "food") {
+    return runFoodDishCollection(options, { now, dayIndex, log, delayMs, fetchSuggestions, loadExisting, save, notify });
+  }
 
-  // 1) 시드 선정 + (선택) 급상승 한국 관련어를 K-Wave Context 시드로 보강
-  //    음식 모드(2026-11-25)는 음식 시드만 돌리고 급상승어 보강을 하지 않는다 - K-pop·드라마 급상승어는 음식 주제가 아니다.
-  const activeSeeds = options.seeds ?? (mode === "food" ? KOREAPLAIN_FOOD_SEEDS : KOREAPLAIN_LEGACY_SEEDS);
+  // 1) 시드 선정 + (선택) 급상승 한국 관련어를 K-Wave Context 시드로 보강(생활 모드만 - 음식 모드는 위에서 갈라졌다)
+  const activeSeeds = options.seeds ?? KOREAPLAIN_LEGACY_SEEDS;
   const baseSeeds = pickSeedsForDay(activeSeeds, dayIndex, options.seedsPerRun ?? KOREAPLAIN_TOPIC_CONFIG.seedsPerRun);
   const labelBySeed: Record<string, KoreaplainLabel> = { ...KOREAPLAIN_LABEL_BY_SEED };
   const subLabelBySeed: Record<string, KoreaplainFoodSubLabel> = { ...KOREAPLAIN_SUBLABEL_BY_SEED };
@@ -254,7 +267,7 @@ export async function runKoreaplainTopicCollection(
   }
 
   const trendSeeds: string[] = [];
-  if (mode !== "food") {
+  {
     try {
       const terms = await fetchTrendTerms();
       for (const term of terms) {
@@ -317,7 +330,7 @@ export async function runKoreaplainTopicCollection(
   let existingTopicsLoaded = true;
   const notes: string[] = [];
   try {
-    const loaded = await loadExisting();
+    const loaded = await loadExisting(KOREAPLAIN_TOPIC_CONFIG.proposalMemoryDays);
     if (Array.isArray(loaded)) {
       existing = loaded;
     } else {
@@ -398,7 +411,134 @@ export async function runKoreaplainTopicCollection(
     track: "kscene",
     runId: saved.runId,
     topN: selected.length,
-    headerTitle: mode === "food" ? "🌏 <b>사용설명서 주제 제안 · 한국 음식</b>" : "🌏 <b>사용설명서 주제 제안</b>",
+    headerTitle: "🌏 <b>사용설명서 주제 제안</b>",
+    evergreen: true,
+    ...(notes.length > 0 ? { headerNote: notes.join("\n") } : {}),
+  });
+  if (!notification.sent) {
+    return { status: "notify_failed", runId: saved.runId, ...base, notification, error: `알림 미발송 (${notification.reason ?? "unknown"})` };
+  }
+  return { status: "notified", runId: saved.runId, ...base, notification };
+}
+
+/**
+ * 음식 모드 = **음식 이름 단위 제안**(2026-12-02, koreaplainDishes.ts 머리글). 흐름:
+ *   ① 기발행·기제안을 먼저 읽어 막을 음식을 정한다(job이 된 음식은 묶음째, 기억 기간 안 제안은 그 항목만)
+ *   ② 남은 음식 중 오늘 볼 것을 날짜로 돌려 고른다(하위 라벨을 번갈아, seedsPerRun개)
+ *   ③ 음식마다 영문 자동완성 1회로 수요를 잰다(알파벳 변형 질의는 쓰지 않는다 - 후보를 만들지 않으므로)
+ *   ④ 서로 다른 음식 topN개를 고른다(향토 하한·하위 라벨 상한) → 저장·알림은 생활 모드와 같은 경로.
+ * 급상승어 보강·레딧은 쓰지 않는다.
+ */
+async function runFoodDishCollection(
+  options: RunKoreaplainTopicCollectionOptions,
+  deps: {
+    now: Date;
+    dayIndex: number;
+    log: (line: string) => void;
+    delayMs: number;
+    fetchSuggestions: (query: string) => Promise<string[]>;
+    loadExisting: (proposalMemoryDays: number) => Promise<string[] | ExistingTopicsResult>;
+    save: typeof saveRankingHistory;
+    notify: typeof sendKeywordNotification;
+  }
+): Promise<RunKoreaplainTopicCollectionResult> {
+  const { now, dayIndex, log, delayMs, fetchSuggestions, loadExisting, save, notify } = deps;
+  const catalog = options.seeds ?? KOREAPLAIN_FOOD_SEEDS;
+  const requestedTopicCount = options.topicsPerRun ?? KOREAPLAIN_TOPIC_CONFIG.topicsPerRun;
+  const notes: string[] = [];
+
+  // ① 막을 음식
+  let jobTopics: string[] = [];
+  let proposalTopics: string[] = [];
+  let existingTopicsLoaded = true;
+  try {
+    const loaded = await loadExisting(KOREAPLAIN_TOPIC_CONFIG.foodProposalMemoryDays);
+    if (Array.isArray(loaded)) {
+      jobTopics = loaded;
+    } else {
+      jobTopics = loaded.jobTopics ?? loaded.topics;
+      proposalTopics = loaded.proposalTopics ?? [];
+      notes.push(...loaded.warnings);
+    }
+  } catch (error) {
+    existingTopicsLoaded = false;
+    notes.push("⚠️ 기발행·기제안 목록을 읽지 못해 중복 제거를 건너뛰었습니다 — 같은 음식이 섞일 수 있습니다");
+    log(`⚠️ 기발행·기제안 주제 조회 실패(중복 제거 생략): ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const blocklist = dishBlocklist(jobTopics, proposalTopics, catalog);
+  const available = catalog.filter((seed) => !isBlockedDish(seed, blocklist));
+  const droppedAsDuplicate = catalog.length - available.length;
+
+  // ② 오늘 볼 음식
+  const todays = pickSeedsForDay(available, dayIndex, options.seedsPerRun ?? KOREAPLAIN_TOPIC_CONFIG.seedsPerRun);
+
+  // ③ 수요
+  const candidates = [];
+  const failedSeeds: string[] = [];
+  let suggestionCount = 0;
+  for (const seed of todays) {
+    let suggestions: string[] = [];
+    try {
+      suggestions = await fetchSuggestions(seed.query);
+      suggestionCount += suggestions.length;
+    } catch (error) {
+      failedSeeds.push(seed.query);
+      log(`⚠️ 자동완성 실패(비치명적, 수요 0으로 본다) "${seed.query}": ${error instanceof Error ? error.message : String(error)}`);
+    }
+    candidates.push(buildDishCandidate(seed, suggestions));
+    await sleep(delayMs);
+  }
+
+  // ④ 선정
+  const selected = selectDishes(candidates, { topN: requestedTopicCount });
+  if (selected.length > 0 && selected.length < requestedTopicCount) {
+    notes.push(
+      `ℹ️ 오늘은 ${selected.length}건입니다(요청 ${requestedTopicCount}건) — 이미 쓰거나 최근 제안한 음식 ${droppedAsDuplicate}개를 빼니 새 음식이 모자랍니다`
+    );
+  }
+
+  const base = {
+    seedsUsed: todays.map((seed) => seed.query),
+    suggestionCount,
+    candidateCount: candidates.length,
+    droppedAsDuplicate,
+    topics: selected.map((item) => item.topic),
+    requestedTopicCount,
+    existingTopicsLoaded,
+    notes,
+    localEdgeCount: selected.filter((item) => item.score.localEdge > 0).length,
+    saturatedCount: selected.filter((item) => item.score.saturation > 0).length,
+    failedSeeds,
+    trendSeeds: [] as string[],
+    reddit: { status: "disabled", requests: 0, titleCount: 0 } as RedditCollectionSummary,
+    redditSupported: [] as { topic: string; hits: number; example: string }[],
+  };
+  log(`ℹ️ 음식 ${catalog.length}개 중 막힘 ${droppedAsDuplicate} · 오늘 본 음식 ${todays.length} · 선정 ${selected.length}(향토 ${base.localEdgeCount})`);
+  for (const note of notes) log(`   ${note}`);
+
+  if (selected.length === 0) {
+    return { status: "no_candidates", runId: null, ...base, error: "제안할 음식이 없습니다(전부 이미 쓰거나 최근 제안함)" };
+  }
+  if (options.dryRun) return { status: "dry_run", runId: null, ...base };
+
+  const saved = await save({
+    startedAt: now,
+    seedQueries: base.seedsUsed,
+    source: "google_autocomplete",
+    metadata: { kind: KOREAPLAIN_JOB_KIND, track: "kscene", unit: "dish" },
+    candidatesCount: candidates.length,
+    clustersCount: selected.length,
+    errorCount: failedSeeds.length,
+    ranked: toRankedKeywords(selected),
+  });
+  if (!saved.persisted || saved.runId === null) {
+    return { status: "save_failed", runId: saved.runId, ...base, error: saved.error ?? "ranking 저장 실패" };
+  }
+  const notification = await notify({
+    track: "kscene",
+    runId: saved.runId,
+    topN: selected.length,
+    headerTitle: "🌏 <b>사용설명서 주제 제안 · 한국 음식</b>",
     evergreen: true,
     ...(notes.length > 0 ? { headerNote: notes.join("\n") } : {}),
   });

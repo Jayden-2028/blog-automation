@@ -59,7 +59,13 @@ export type KoreaplainLabel = (typeof KOREAPLAIN_LABELS)[number];
 /**
  * 시드 하나. `subLabel`은 음식 시드에만 있다(2026-11-25) - 발행 시 상위 라벨 "Food & Dining"에 하위 라벨 하나를 더 단다.
  */
-export type KoreaplainSeed = { query: string; label: KoreaplainLabel; subLabel?: KoreaplainFoodSubLabel };
+export type KoreaplainSeed = {
+  query: string;
+  label: KoreaplainLabel;
+  subLabel?: KoreaplainFoodSubLabel;
+  /** 음식 묶음(음식 이름 목록만, 2026-12-02). 생략하면 이름에서 지역명을 뺀 것 - koreaplainDishes.ts dishFamilyOf. */
+  family?: string;
+};
 
 const seeds = (label: KoreaplainLabel, queries: readonly string[]): KoreaplainSeed[] => queries.map((query) => ({ query, label }));
 
@@ -344,48 +350,82 @@ const foodSeeds = (subLabel: KoreaplainFoodSubLabel, queries: readonly string[])
   queries.map((query) => ({ query, label: KOREAPLAIN_FOOD_LABEL, subLabel }));
 
 /**
- * **음식 시드**(2026-11-25 사용자 결정 - 애드센스 "가치 없는 콘텐츠" 반려 후 주제를 '한국 음식 소개'로 좁힌다).
- * 하위 라벨 3개(Korean Dishes / Regional Food / Street Food & Desserts)에 나눠 둔다. 2~3단어 영어 질의다 - 자동완성이
- * 잘 붙는 꼴. 후보 203개를 구글 영문 자동완성에 넣어(autocompleteQueriesForSeed가 만드는 질의 그대로, 2026-11-25 실측) **새 음식
- * 규칙을 통과하는 후보가 2건 미만인 시드 12개를 버렸고**, 후보가 포장 제품·재료·해외 마트로만 새는 시드 20개도 뺐다(목록은
- * KOREAPLAIN-FOOD-PIVOT-2026-11.md) → 171개. 이전 시드와 같은 문구는 두지 않는다(옛 job 라벨이 바뀌지 않게 - testKoreaplainFoodTopics.ts 단언).
+ * **음식 이름 목록**(2026-12-02 개정 - 사용자 지시 "제안 5건은 음식 종류 하나씩, 음식 이름 단위로").
+ *
+ * 2026-11-25 첫 판(171개)은 자동완성 질의 시드였다 - "what is naengmyeon", "bulgogi vs galbi", "busan food", "types of kimchi"처럼
+ * 의도·묶음이 섞여 있었고, 그 자동완성 결과(레시피·유래·비교·특징 질의)가 그대로 제안이 돼 매일 제안이 들쭉날쭉했다.
+ * 이제 **한 항목 = 음식 하나**이고 제안 키워드도 이 이름 그대로다(koreaplainDishes.ts). 자동완성은 후보를 만들지 않고
+ * 그 음식의 영문 검색 수요를 재는 데만 쓴다.
+ *  - 뺀 것: 의도 질의(what is·vs·types of·history), 지역 묶음("busan food"·"jeonju street food"), 범주("korean temple food"·
+ *    "korean anju"·"dosirak"), 식재료에 가까운 것(hanu·abalone), 같은 음식의 다른 이름(gangneung sundubu = chodang sundubu).
+ *    뺀 첫 판 문구는 KOREAPLAIN_FOOD_SEEDS_RETIRED에 남아 옛 job·제안의 라벨을 지킨다.
+ *  - `family`: 같은 음식 묶음(dolsot bibimbap·jeonju bibimbap → bibimbap). 하루 제안 5건이 **서로 다른 음식**이 되게 하고, 이미 쓴
+ *    음식과의 중복을 이 묶음으로 본다. 생략하면 이름에서 지역명을 뺀 것이 묶음이다(dishFamilyOf).
  */
+type FoodDishSpec = string | { query: string; family: string };
+
+const foodDishes = (subLabel: KoreaplainFoodSubLabel, specs: readonly FoodDishSpec[]): KoreaplainSeed[] =>
+  specs.map((spec) =>
+    typeof spec === "string"
+      ? { query: spec, label: KOREAPLAIN_FOOD_LABEL, subLabel }
+      : { query: spec.query, label: KOREAPLAIN_FOOD_LABEL, subLabel, family: spec.family }
+  );
+
 export const KOREAPLAIN_FOOD_SEEDS: readonly KoreaplainSeed[] = [
-  // 대표 요리 - 국·찌개·탕, 면, 고기·구이·찜, 전·만두·김밥, 한상·사찰·궁중 음식, 그리고 "종류"를 묻는 묶음 질의.
-  ...foodSeeds("Korean Dishes", [
-    "kimchi jjigae", "doenjang jjigae", "sundubu jjigae", "budae jjigae", "samgyetang", "galbitang", "seolleongtang",
-    "gamjatang", "haejangguk", "miyeokguk", "yukgaejang", "kalguksu", "japchae", "jjajangmyeon", "jjamppong",
-    "what is naengmyeon", "mul naengmyeon", "bibim naengmyeon", "kongguksu", "samgyeopsal", "korean galbi", "bossam", "jokbal",
-    "dakgalbi", "jjimdak", "bulgogi vs galbi", "chimaek", "gimbap", "korean mandu", "haemul pajeon", "korean juk",
-    "dolsot bibimbap", "what is bibimbap", "gyeran jjim", "nakji bokkeum", "ojingeo bokkeum", "jeyuk bokkeum",
-    "kimchi fried rice", "gomtang", "korean sundae", "sundaeguk", "korean raw fish", "hanjeongsik", "korean temple food",
-    "korean royal cuisine", "jjapaguri", "chadolbaegi", "hanu beef", "gopchang", "yukhoe", "maeuntang", "korean grilled fish",
-    "jjolmyeon", "bibim guksu", "janchi guksu", "sujebi", "dakhanmari", "dosirak", "korean anju", "korean chinese food",
-    "tangsuyuk", "haemul tang", "types of kimchi", "ssambap", "tteokguk", "kimchi jjim", "korean cold noodles",
-    "korean hangover soup", "korean bbq cuts", "korean stew types", "korean soup types", "korean noodle dishes",
-    "korean pork dishes", "korean beef dishes", "korean seafood dishes",
+  // 대표 요리 - 국·찌개·탕, 밥, 면, 고기·구이·찜, 전·만두·김밥, 볶음.
+  ...foodDishes("Korean Dishes", [
+    "kimchi jjigae", "doenjang jjigae", { query: "sundubu jjigae", family: "sundubu" }, "budae jjigae", "samgyetang", "galbitang",
+    "seolleongtang", "gamjatang", "haejangguk", "miyeokguk", "yukgaejang", "gomtang", "sundaeguk", "tteokguk", "maeuntang",
+    "haemultang", "dakhanmari", "kimchi jjim", "galbijjim", "jjimdak", "dakgalbi",
+    "bibimbap", { query: "dolsot bibimbap", family: "bibimbap" }, "kimchi bokkeumbap", "ssambap", "hanjeongsik", "korean juk",
+    "naengmyeon", { query: "mul naengmyeon", family: "naengmyeon" }, { query: "bibim naengmyeon", family: "naengmyeon" },
+    "kalguksu", "kongguksu", "janchi guksu", "bibim guksu", "jjolmyeon", "sujebi", "japchae", "jjajangmyeon", "jjamppong",
+    "tangsuyuk", "jjapaguri",
+    "bulgogi", "galbi", "samgyeopsal", "chadolbaegi", "bossam", "jokbal", "gopchang", "yukhoe", "jeyuk bokkeum",
+    "ojingeo bokkeum", "nakji bokkeum", "godeungeo gui", "yangnyeom chicken",
+    "kimchi", "gimbap", "mandu", { query: "haemul pajeon", family: "pajeon" }, "kimchi jeon", "gyeran jjim", "sundae",
   ]),
-  // 지역 향토 음식 - 지역명 + 음식, 지역 고유 음식명, 음식으로 이름난 동네·시장, "<도시> food" 묶음.
-  ...foodSeeds("Regional Food", [
-    "jeonju bibimbap", "chuncheon dakgalbi", "andong jjimdak", "busan dwaeji gukbap", "busan milmyeon", "chungmu gimbap",
-    "chodang sundubu", "jeju gogi guksu", "jeju black pork", "uijeongbu budae jjigae", "suwon galbi", "naju gomtang",
-    "gwangju tteokgalbi", "abai sundae", "masan agujjim", "pyongyang naengmyeon", "hamhung naengmyeon", "hodu gwaja",
-    "hwangnam bread", "daegu makchang", "chuncheon makguksu", "jeonju kongnamul gukbap", "busan eomuk", "ssiat hotteok",
-    "jeonbokjuk", "haemul ttukbaegi", "pohang gwamegi", "jinju bibimbap", "jinju naengmyeon", "incheon jjajangmyeon",
-    "hoengseong hanu", "yeongdeok crab", "pocheon galbi", "sindang dong tteokbokki", "jangchung dong jokbal", "busan food",
-    "jeonju food", "jeju food", "daegu food", "gyeongju food", "jeolla food", "gangneung food", "sokcho food", "andong food",
-    "eonyang bulgogi", "gwangyang bulgogi", "jeju abalone", "dongnae pajeon", "omegi tteok", "korean regional food",
-    "jeonju street food", "jeju street food", "busan street food", "daegu street food", "gangneung sundubu", "chuncheon food",
-    "suwon food",
+  // 지역 향토 음식 - 지역명 + 음식, 지역 고유 음식명. 묶음은 지역명을 뺀 음식(jeonju bibimbap → bibimbap).
+  ...foodDishes("Regional Food", [
+    "jeonju bibimbap", "jinju bibimbap", "chuncheon dakgalbi", "andong jjimdak", "busan dwaeji gukbap", "busan milmyeon",
+    { query: "chungmu gimbap", family: "chungmu gimbap" }, { query: "chodang sundubu", family: "sundubu" }, "jeju gogi guksu",
+    "jeju black pork", "uijeongbu budae jjigae", "suwon galbi", "pocheon galbi", "naju gomtang", "gwangju tteokgalbi",
+    { query: "abai sundae", family: "sundae" }, "masan agujjim", "pyongyang naengmyeon", "hamhung naengmyeon", "jinju naengmyeon",
+    "chuncheon makguksu", "jeonju kongnamul gukbap", "eonyang bulgogi", "gwangyang bulgogi", "daegu makchang", "pohang gwamegi",
+    "yeongdeok crab", "incheon jjajangmyeon", "sindang dong tteokbokki", "jangchung dong jokbal", "dongnae pajeon",
+    { query: "busan eomuk", family: "eomuk" }, { query: "ssiat hotteok", family: "hotteok" }, "jeonbokjuk", "haemul ttukbaegi",
+    "hodu gwaja", "hwangnam bread", "omegi tteok",
   ]),
   // 길거리 음식·디저트 - 포장마차·시장 간식, 떡·한과·전통 음료, 빙수.
-  ...foodSeeds("Street Food & Desserts", [
-    "what is tteokbokki", "hotteok", "bungeoppang", "gyeran ppang", "korean corn dog", "korean fish cake", "korean street toast",
-    "dalgona candy", "patbingsu", "yakgwa", "injeolmi", "types of tteok", "songpyeon", "twigim", "gimmari", "mayak gimbap",
-    "bindaetteok", "gwangjang market food", "myeongdong street food", "bamdokkaebi night market", "dakkochi", "hoppang",
-    "korean shaved ice", "hangwa", "sikhye", "sujeonggwa", "kkwabaegi", "soboro bread", "dakgangjeong", "tteok kkochi",
-    "sotteok sotteok", "rabokki", "jjinppang", "chapssal donut", "korean rice cake", "korean traditional dessert",
-    "korean desserts", "gyeongdan", "korean street snacks",
+  ...foodDishes("Street Food & Desserts", [
+    "tteokbokki", "rabokki", "hotteok", "bungeoppang", "gyeran ppang", "korean corn dog", "eomuk", "korean street toast",
+    "dalgona candy", "patbingsu", "yakgwa", "injeolmi", "songpyeon", "twigim", "gimmari", { query: "mayak gimbap", family: "mayak gimbap" },
+    "bindaetteok", "dakkochi", "hoppang", "hangwa", "sikhye", "sujeonggwa", "kkwabaegi", "soboro bread", "dakgangjeong",
+    "tteok kkochi", "sotteok sotteok", "jjinppang", "chapssal donut", "gyeongdan",
+  ]),
+];
+
+/**
+ * 2026-11-25 첫 판 시드 중 음식 이름 목록에서 뺀 문구(의도·묶음·범주 질의). **수집에는 쓰지 않는다** - 그 시드로 만든 옛 제안·job의
+ * Blogger 라벨(상위 + 하위)이 KOREAPLAIN_LABEL_BY_SEED / KOREAPLAIN_SUBLABEL_BY_SEED로 바뀌지 않게 보관만 한다.
+ */
+export const KOREAPLAIN_FOOD_SEEDS_RETIRED: readonly KoreaplainSeed[] = [
+  ...foodDishes("Korean Dishes", [
+    "what is naengmyeon", "korean galbi", "bulgogi vs galbi", "chimaek", "korean mandu", "korean raw fish",
+    "what is bibimbap", "kimchi fried rice", "korean sundae", "korean temple food", "korean royal cuisine", "hanu beef",
+    "korean grilled fish", "dosirak", "korean anju", "korean chinese food", "haemul tang", "types of kimchi", "korean cold noodles",
+    "korean hangover soup", "korean bbq cuts", "korean stew types", "korean soup types", "korean noodle dishes", "korean pork dishes",
+    "korean beef dishes", "korean seafood dishes",
+  ]),
+  ...foodDishes("Regional Food", [
+    "hoengseong hanu", "busan food", "jeonju food", "jeju food", "daegu food", "gyeongju food", "jeolla food", "gangneung food",
+    "sokcho food", "andong food", "jeju abalone", "korean regional food", "jeonju street food", "jeju street food", "busan street food",
+    "daegu street food", "gangneung sundubu", "chuncheon food", "suwon food",
+  ]),
+  ...foodDishes("Street Food & Desserts", [
+    "what is tteokbokki", "korean fish cake", "types of tteok", "gwangjang market food", "myeongdong street food",
+    "bamdokkaebi night market", "korean shaved ice", "korean rice cake", "korean traditional dessert", "korean desserts",
+    "korean street snacks",
   ]),
 ];
 
@@ -404,12 +444,12 @@ export const KOREAPLAIN_SEEDS: readonly KoreaplainSeed[] = KOREAPLAIN_TOPIC_MODE
  * 모드와 무관하게 옛 job(이전 시드)의 라벨이 그대로 나와야 한다.
  */
 export const KOREAPLAIN_LABEL_BY_SEED: Readonly<Record<string, KoreaplainLabel>> = Object.fromEntries(
-  [...KOREAPLAIN_LEGACY_SEEDS, ...KOREAPLAIN_FOOD_SEEDS].map((seed) => [seed.query, seed.label])
+  [...KOREAPLAIN_LEGACY_SEEDS, ...KOREAPLAIN_FOOD_SEEDS_RETIRED, ...KOREAPLAIN_FOOD_SEEDS].map((seed) => [seed.query, seed.label])
 );
 
 /** 시드 문구 -> 음식 하위 라벨(음식 시드만). */
 export const KOREAPLAIN_SUBLABEL_BY_SEED: Readonly<Record<string, KoreaplainFoodSubLabel>> = Object.fromEntries(
-  KOREAPLAIN_FOOD_SEEDS.flatMap((seed) => (seed.subLabel ? [[seed.query, seed.subLabel]] : []))
+  [...KOREAPLAIN_FOOD_SEEDS_RETIRED, ...KOREAPLAIN_FOOD_SEEDS].flatMap((seed) => (seed.subLabel ? [[seed.query, seed.subLabel]] : []))
 );
 
 /** 라벨을 못 찾을 때(시드가 바뀐 옛 job 등)의 기본 라벨. */
@@ -464,6 +504,12 @@ export const KOREAPLAIN_TOPIC_CONFIG = {
    * 영구로 두면 몇 달 뒤 뽑을 것이 없어진다.
    */
   proposalMemoryDays: 60,
+  /**
+   * 음식 모드(음식 이름 단위 제안, 2026-12-02)의 제안 기억 기간(일). **제안만 되고 고르지 않은 음식**은 이 기간 동안 그 항목만 다시
+   * 내지 않는다(job이 된 음식은 기간 없이 묶음째 막는다). 60일이 아닌 이유: 목록이 129개라 하루 5건 × 60일(300)이면 한 달 안에
+   * 뽑을 음식이 마른다. 14일이면 70개가 막히고 나머지에서 고른다 - 고르지 않은 음식은 2주 뒤 다시 한 번 보인다.
+   */
+  foodProposalMemoryDays: intEnv(process.env.KSCENE_FOOD_PROPOSAL_MEMORY_DAYS, 14),
   // 환경변수 이름은 옛 코드명 그대로다(GitHub 시크릿에 등록된 이름이라 바꾸면 발행이 끊긴다).
   /**
    * 레딧 보조 관찰(2026-10-28, koreaplainTopics.ts 상단 C). 기본 꺼짐 - `KSCENE_REDDIT_ENABLED=true`일 때만 호출한다.

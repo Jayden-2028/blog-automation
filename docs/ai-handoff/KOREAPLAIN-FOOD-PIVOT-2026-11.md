@@ -13,6 +13,36 @@
     대략 가격, 주문할 때 쓰는 한국어(한글+로마자), 지역별 변형, 외국인이 자주 오해하는 점.
 - 이미 발행된 글·라벨·URL은 건드리지 않는다. 기존 라벨 5개 이름도 그대로다(라벨 URL이 묶여 있다).
 
+## 2026-12-02 개정 — 음식 이름 단위 제안 + 고정 원고 구성
+
+사용자 지시(2026-12-02): ① 제안 5건이 레시피·유래·비교·특징 질의로 들쭉날쭉하다 → **음식 종류 하나씩**(떡볶이·순대·김밥…), 의도 변형 키워드는
+내지 않는다 ② 원고는 **유래 → 역사 → 먹는 법 → 유명 식당 → 집에서 만드는 간단 레시피**로 고정 ③ "레시피 의도 제외"와 충돌하므로
+**레시피 의도 키워드는 제외하되 본문 마지막 절에 간단 레시피를 둔다**.
+
+- **실측(전환 뒤 제안 14일, 2026-11-18~12-01)**: 11/30 하루에 "what is naengmyeon noodles made of"와 "what is naengmyeon"이 같이 나왔고,
+  12/01은 "bibim naengmyeon origin"·"mul naengmyeon origin"·"jeonju bibimbap vs bibimbap" - 냉면 하나가 사흘 연속 다른 의도로 올라왔다.
+  자동완성 질의를 그대로 주제로 올렸기 때문이다(자카드·포함 관계는 "의도만 다른 같은 음식"을 못 잡는다).
+- **목록**: `KOREAPLAIN_FOOD_SEEDS` = **음식 이름 129개**(Korean Dishes 61 · Regional Food 38 · Street Food & Desserts 30). 첫 판 171개 중
+  의도·묶음·범주 질의 57개("what is …", "… vs …", "types of …", "busan food", "korean temple food" 등)는 `KOREAPLAIN_FOOD_SEEDS_RETIRED`로
+  **라벨 매핑에만** 남겼다(옛 제안·job 라벨 보존). 항목마다 묶음(`family`, 생략하면 지역명을 뺀 이름)이 있다.
+- **선정**(`workflows/koreaplain/koreaplainDishes.ts`, 실행은 `runKoreaplainTopicCollection.ts`의 `runFoodDishCollection`):
+  1. 기발행·기제안을 **먼저** 읽어 막을 음식을 정한다 - **job이 된 음식은 묶음째**(기간 없음, rejected 제외: "what is tteokbokki"가 있으면
+     tteokbokki·sindang dong tteokbokki 둘 다), **제안만 된 음식은 그 항목만 14일**(`foodProposalMemoryDays`, env `KSCENE_FOOD_PROPOSAL_MEMORY_DAYS`).
+     옛 의도형 키워드·한글 직접 입력도 음식으로 읽는다(표기 흔들림 kimbap·topokki·hamheung, 영어 이름 army stew, 한글은 `koreaplainDishHangul.ts`).
+  2. 남은 음식 중 20개(`seedsPerRun`)를 날짜로 돌려 고르고(하위 라벨 번갈아), 음식마다 영문 자동완성 **1회**로 수요(그 음식이 든 제안 수)를 잰다 -
+     자동완성은 후보를 만들지 않는다. 알파벳 변형 질의는 쓰지 않는다(호출 40 → 20회).
+  3. 점수 = 기본 10 + 수요 70(제안 8건이면 만점) + 지역 향토 20, 초포화 일반형(kimchi·bibimbap·bulgogi·tteokbokki) -10.
+  4. 선정: **같은 묶음은 하루 하나**(어떤 단계에서도 풀지 않는다) · 향토 하한 2 · 하위 라벨 상한 2. 모자라면 "오늘은 N건"을 헤더에 적는다.
+- **왜 기억이 60일이 아니라 14일인가**: 목록이 129개라 하루 5건 × 60일(300)이면 한 달 안에 뽑을 음식이 마른다. 14일이면 70개가 막히고 나머지에서
+  고른다 - Pass한 음식은 2주 뒤 한 번 더 보인다. job이 된 음식은 기간 없이 막으므로 "이미 쓴 음식 재제안"은 생기지 않는다.
+- **원고 구성**: `style/koreaplain.md` 「음식 소개 글」 - 도입(소제목 없음) + 고정 소제목 다섯 개(`유래`·`역사`·`먹는 법`·`유명 식당`·
+  `집에서 만드는 간단 레시피`), 레이어 ①②③은 「먹는 법」 뒤, 레시피 절 끝 1~2문장이 마무리 한마디. 유명 식당은 공식·지자체·관광공사·공개 선정
+  목록 근거가 있을 때만 가게 이름, 레시피는 공공·백과 출처(한식진흥원 표준 레시피 등)에 기대고 없으면 분량 없이 단계 개요만.
+- **번역**: `prompts/translation/koreaplain-ko-en.md` 「Food articles — fixed English headings」 - Origin / History / How Koreans Eat It /
+  Where to Eat It / Simple Homemade Recipe(고정 문자열, `testSpecFiles`가 한글↔영문·순서를 잠근다). 레시피 분량·단계는 원고 그대로 옮긴다.
+- **조사**: `researcher.md` §4-2a - 체크리스트에 역사·유명 식당·간단 레시피 행, 레시피 출처 우선순위(한식진흥원 → 공공 → 백과, 블로그는 보조).
+- 되돌리기: 코드 되돌림(이 PR revert). `KSCENE_TOPIC_MODE=legacy`는 그대로 생활 가이드로 돌린다.
+
 ## 무엇이 바뀌었나
 
 | 영역 | 파일 | 내용 |
@@ -22,8 +52,8 @@
 | 선정 규칙 | `src/workflows/koreaplain/koreaplainTopics.ts` | `mode`(food/legacy) 분기 - 아래 「선정 규칙」 |
 | 수집 실행 | `runKoreaplainTopicCollection.ts` | 음식 모드는 음식 시드만, 구글 트렌드 급상승어 보강 끔, 알림 헤더 "· 한국 음식" |
 | 발행 라벨 | `publishArticleToBlogspot.ts`, `tkmPostStructure.ts` | 음식 글은 라벨 두 개(상위+하위). All Guides는 상위 라벨로 묶는다 |
-| 집필 | `prompts/writing/style/koreaplain.md` 「음식 소개 글」 | 구조·레시피 금지·근거 규칙. 생활정보 규칙과 충돌하면 이 절이 우선 |
-| 번역 | `prompts/translation/koreaplain-ko-en.md` | 메뉴·주문 한국어는 한글 먼저, 레시피 단계·Recipe 소제목 금지 |
+| 집필 | `prompts/writing/style/koreaplain.md` 「음식 소개 글」 | 구조·근거 규칙(12-02 고정 다섯 절로 개정 - 위). 생활정보 규칙과 충돌하면 이 절이 우선 |
+| 번역 | `prompts/translation/koreaplain-ko-en.md` | 메뉴·주문 한국어는 한글 먼저(12-02: 다섯 절 고정 영문 소제목, 레시피는 원고 그대로) |
 | 조사 | `prompts/research/researcher.md` §4-2a, `buildResearchPrompt.ts` | 음식 체크리스트 8행, 공식·공공·백과 4건, 레시피 미수집 |
 | 워크플로 | `.github/workflows/kscene-topic.yml` | 저장소 변수 `KSCENE_TOPIC_MODE`를 넘긴다(미설정 = food) |
 | 테스트 | `testKoreaplainFoodTopics.ts`(신설), `testKoreaplainTopics.ts`(legacy 고정), `testPublishArticleToBlogspot.ts`, `testBuildResearchPrompt.ts` | |
@@ -77,6 +107,8 @@
 7. 그대로인 것: 하루 5건, 중복 판정(자카드 0.6 + 포함 관계), 기발행·기제안 대조, 해외 지명 제외, 레딧 보조(기본 꺼짐).
 
 ## 집필·조사 규격
+
+> 아래는 2026-11-25 첫 판이다. **2026-12-02부터 구성은 위 「2026-12-02 개정」의 고정 다섯 절이고 레시피 금지는 없어졌다.**
 
 - 집필: `style/koreaplain.md` 「음식 소개 글」 - 구조 9칸(무엇인지 → 지역·유래 → 언제·어떻게·무엇과 → 어디서 → 가격 → 주문 한국어 → 지역 변형 →
   외국인 오해 → 마무리 한마디), **레시피 금지**(조리법은 한두 문장 개요까지), 가격·가게는 공식 근거가 있을 때만, 지어낸 경험담 금지(기존 규칙 유지).
