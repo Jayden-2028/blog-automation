@@ -36,6 +36,16 @@ import {
   type TopicCandidate,
 } from "./koreaplainTopics.js";
 import { runKoreaplainTopicCollection } from "./runKoreaplainTopicCollection.js";
+import {
+  buildDishCandidate,
+  dishBlocklist,
+  dishFamilyOf,
+  dishesInText,
+  isBlockedDish,
+  scoreDish,
+  selectDishes,
+} from "./koreaplainDishes.js";
+import { KOREAPLAIN_FOOD_SEEDS_RETIRED, KOREAPLAIN_TOPIC_CONFIG } from "../../config/koreaplainSeeds.js";
 
 function assert(c: unknown, m: string): asserts c {
   if (!c) throw new Error(`❌ ${m}`);
@@ -222,6 +232,79 @@ async function main(): Promise<void> {
   assert(headers[0].includes("한국 음식"), `알림 헤더(${headers[0]})`);
   assert(saved.every((line) => line.split("|")[1].startsWith("Food & Dining › ")), `저장 사유에 하위 라벨(${saved.join(" / ")})`);
   console.log(`  ✅ 전체 실행: 급상승어 끔 · 음식 시드만 · 레시피 제외 · 헤더 · 사유 하위 라벨(${result.topics.length}건)`);
+
+  // ---------- 9. 음식 이름 단위 제안(2026-12-02) ----------
+  const catalogQueries = new Set(KOREAPLAIN_FOOD_SEEDS.map((seed) => seed.query));
+  // 목록은 음식 이름뿐 - 의도·묶음 질의가 없다.
+  for (const seed of KOREAPLAIN_FOOD_SEEDS) {
+    assert(!/^(what|how|types?|where|why)\b|\b(vs|versus|history|origin|recipe|food|foods|dishes|types)$/.test(seed.query), `음식 이름만(${seed.query})`);
+  }
+  // 첫 판(2026-11-25) 문구는 전부 라벨 매핑에 남는다 - 옛 제안·job의 라벨이 바뀌지 않는다.
+  for (const query of ["what is naengmyeon", "bulgogi vs galbi", "types of tteok", "busan food", "what is tteokbokki", "gwangjang market food"]) {
+    assert(KOREAPLAIN_FOOD_SEEDS_RETIRED.some((seed) => seed.query === query) && KOREAPLAIN_SUBLABEL_BY_SEED[query], `첫 판 문구 라벨 보존: ${query}`);
+  }
+  assert(!KOREAPLAIN_FOOD_SEEDS_RETIRED.some((seed) => catalogQueries.has(seed.query)), "보관 문구와 음식 이름 목록은 겹치지 않는다");
+  assert(KOREAPLAIN_TOPIC_CONFIG.foodProposalMemoryDays * 5 < KOREAPLAIN_FOOD_SEEDS.length, "제안 기억(일) × 하루 5건 < 음식 수 - 뽑을 것이 마르지 않는다");
+
+  // 묶음: 지역명을 뺀 것, 명시한 것.
+  const seedOf = (query: string) => KOREAPLAIN_FOOD_SEEDS.find((seed) => seed.query === query)!;
+  assert(dishFamilyOf(seedOf("jeonju bibimbap")) === "bibimbap" && dishFamilyOf(seedOf("dolsot bibimbap")) === "bibimbap", "bibimbap 묶음");
+  assert(dishFamilyOf(seedOf("sindang dong tteokbokki")) === "tteokbokki" && dishFamilyOf(seedOf("chodang sundubu")) === "sundubu", "동네·지역명을 뺀 묶음");
+  assert(dishFamilyOf(seedOf("chungmu gimbap")) !== dishFamilyOf(seedOf("gimbap")), "충무김밥은 김밥과 다른 음식");
+
+  // 글 속 음식 읽기: 긴 쪽 우선 · 표기 흔들림 · 한글 · 영어 이름.
+  assert(JSON.stringify(dishesInText("hamheung vs pyongyang naengmyeon").families) === '["naengmyeon"]', "vs 비교 글 → naengmyeon");
+  assert(dishesInText("kimchi jjigae").families.join() === "kimchi jjigae", "kimchi jjigae는 kimchi가 아니다");
+  assert(dishesInText("떡볶이 맛집").entries.join() === "tteokbokki" && dishesInText("전주비빔밥").entries.join() === "jeonju bibimbap", "한글 음식명");
+  assert(dishesInText("kimbap vs sushi").entries.join() === "gimbap" && dishesInText("army stew history").entries.join() === "budae jjigae", "표기·영어 이름 접기");
+  assert(dishesInText("korean bbq").entries.length === 0 && dishesInText("vegetarian korean food list").entries.length === 0, "범주는 음식 하나로 읽지 않는다");
+
+  // 차단: job은 묶음째, 제안은 그 항목만.
+  const blocks = dishBlocklist(["what is tteokbokki", "hamheung vs pyongyang naengmyeon", "eonyang bulgogi menu"], ["jeonju bibimbap", "hotteok"]);
+  for (const query of ["tteokbokki", "sindang dong tteokbokki", "naengmyeon", "mul naengmyeon", "jinju naengmyeon", "bulgogi", "gwangyang bulgogi", "jeonju bibimbap", "hotteok"]) {
+    assert(isBlockedDish(seedOf(query), blocks), `막혀야 한다: ${query}`);
+  }
+  for (const query of ["bibimbap", "jinju bibimbap", "ssiat hotteok", "rabokki", "kimchi"]) assert(!isBlockedDish(seedOf(query), blocks), `막히면 안 된다: ${query}`);
+
+  // 수요·점수: 그 음식이 든 제안 수, 향토 +20, 초포화 일반형 -10.
+  const busanMilmyeon = buildDishCandidate(seedOf("busan milmyeon"), ["busan milmyeon", "busan milmyeon recipe", "milmyeon near me", "busan tower", "dog meat soup"]);
+  assert(busanMilmyeon.hits === 3 && busanMilmyeon.bestPosition === 0, `수요는 그 음식이 든 제안만(${busanMilmyeon.hits})`);
+  assert(scoreDish({ topic: "busan milmyeon", hits: 8 }).total === 100 && scoreDish({ topic: "busan milmyeon", hits: 0 }).total === 30, "향토 만점·수요 0");
+  assert(scoreDish({ topic: "bibimbap", hits: 8 }).total === 70 && scoreDish({ topic: "kimchi jjigae", hits: 8 }).total === 80, "초포화 일반형만 -10");
+
+  // 선정: 서로 다른 음식, 향토 하한 2, 하위 라벨 상한 2.
+  const pool = ["bibimbap", "dolsot bibimbap", "jeonju bibimbap", "jinju bibimbap", "naengmyeon", "mul naengmyeon", "kimchi jjigae", "galbitang", "gamjatang", "busan milmyeon", "chuncheon dakgalbi", "hotteok", "bungeoppang"]
+    .map((query) => buildDishCandidate(seedOf(query), Array.from({ length: 8 }, (_, index) => `${query} ${index}`)));
+  const dishPicked = selectDishes(pool, { topN: 5 });
+  assert(dishPicked.length === 5 && new Set(dishPicked.map((item) => item.family)).size === 5, `서로 다른 음식 5건(${dishPicked.map((item) => item.topic).join(", ")})`);
+  assert(dishPicked.filter((item) => item.subLabel === "Regional Food").length >= 2, "향토 하한 2");
+  for (const sub of KOREAPLAIN_FOOD_SUBLABELS) assert(dishPicked.filter((item) => item.subLabel === sub).length <= 2, `하위 라벨 상한 2(${sub})`);
+  const sameFamily = selectDishes(["bibimbap", "dolsot bibimbap", "jeonju bibimbap"].map((query) => buildDishCandidate(seedOf(query), [query])), { topN: 5 });
+  assert(sameFamily.length === 1, "같은 묶음만 남으면 하나만 - 모자라도 같은 음식을 두 번 내지 않는다");
+
+  // 전체 실행: 키워드 = 목록의 음식 이름, 의도 변형 없음, 기억 기간 14일, job/제안 구분.
+  let memoryAsked = 0;
+  const dishRun = await runKoreaplainTopicCollection({
+    mode: "food",
+    now: new Date("2026-12-02T12:00:00Z"),
+    delayMs: 0,
+    seedsPerRun: 25,
+    log: () => {},
+    fetchSuggestions: async (q) => [q, `${q} recipe`, `what is ${q}`, `${q} vs bibimbap`, `is ${q} spicy`, `${q} history`],
+    loadExistingTopics: async (days) => {
+      memoryAsked = days;
+      return { topics: [], warnings: [], jobTopics: ["what is tteokbokki", "hamheung vs pyongyang naengmyeon"], proposalTopics: ["hotteok"] };
+    },
+    save: async () => ({ runId: 9, persisted: true }),
+    notify: async () => ({ sent: true, payload: null, messages: [] }),
+  });
+  assert(dishRun.status === "notified" && dishRun.topics.length === 5, `5건(${dishRun.topics.join(", ")})`);
+  assert(dishRun.topics.every((topic) => catalogQueries.has(topic)), `제안은 목록의 음식 이름 그대로(${dishRun.topics.join(", ")})`);
+  assert(memoryAsked === KOREAPLAIN_TOPIC_CONFIG.foodProposalMemoryDays, `음식 모드 기억 기간(${memoryAsked})`);
+  assert(!dishRun.seedsUsed.some((query) => ["tteokbokki", "naengmyeon", "jinju naengmyeon", "hotteok"].includes(query)), "막힌 음식은 수요를 재지도 않는다");
+  const dishFamilies = dishRun.topics.map((topic) => dishFamilyOf(seedOf(topic)));
+  assert(new Set(dishFamilies).size === dishFamilies.length, "하루 제안은 서로 다른 음식");
+  console.log(`  ✅ 음식 이름 단위: 목록 ${KOREAPLAIN_FOOD_SEEDS.length}개 · 묶음 · 표기·한글 읽기 · 차단(job 묶음/제안 항목) · 점수 · 선정 · 전체 실행(${dishRun.topics.join(", ")})`);
 
   assert(KOREAPLAIN_LABELS.length === 5, "상위 라벨 5개 이름 그대로");
   console.log("\n✅ testKoreaplainFoodTopics 통과");
