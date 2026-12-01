@@ -126,10 +126,13 @@ const read = (file: string): string => readFileSync(join(WORKFLOWS, file), "utf-
 {
   for (const file of ["job-research.yml", "job-write.yml", "job-revise.yml"]) {
     const yml = read(file);
-    const notify = yml.indexOf("실패 알림 (트랙 봇)");
-    const drain = yml.indexOf("Drain pipeline queue");
+    // 스텝 선언 줄로 찾는다. 이름만 indexOf하면 주석에 걸린다 - 05bc2ee가 알림 스텝 위에 실측 로그
+    // (`Drain pipeline queue: success`)를 적은 뒤로, 순서가 맞는데도 실패했다.
+    const notify = yml.search(/^\s*- name: 실패 알림 \(트랙 봇\)\s*$/m);
+    const drain = yml.search(/^\s*- name: Drain pipeline queue\s*$/m);
+    assert(notify > 0, `${file}에 실패 알림 단계가 없다`);
     assert(drain > 0, `${file}에 Drain pipeline queue 단계가 없다`);
-    assert(notify < drain, `${file}의 실패 알림이 큐 마감 뒤에 있다 - 마감 실패까지 알림이 나간다(거짓 경보)`);
+    assert(notify < drain,`${file}의 실패 알림이 큐 마감 뒤에 있다 - 마감 실패까지 알림이 나간다(거짓 경보)`);
   }
   console.log("✅ 큐를 마감하는 셋은 실패 알림이 마감보다 앞이다");
 }
