@@ -18,6 +18,7 @@ import { pathToFileURL } from "node:url";
 import { cloudflarePagesUrl } from "../config/manuscriptsPageTargets.js";
 import { viewerPageLink } from "../config/manuscriptViewerPages.js";
 import { isGeminiPersonShadowEnabled } from "../config/geminiPerson.js";
+import { isWriterTrialEnabled } from "../config/writerTrial.js";
 import { notifierForJob } from "../notifications/notifierForJob.js";
 import type { TelegramInlineKeyboardButton } from "../notifications/TelegramNotifier.js";
 import { trackOfJob } from "../notifications/telegramTracks.js";
@@ -27,6 +28,10 @@ import { claimGeminiShadow, closeExhausted, loadShadowRows, pickDue } from "../w
 import type { PendingRow, QueueDeps } from "../workflows/gemini-person/geminiShadowQueue.js";
 import { runGeminiPerson } from "../workflows/gemini-person/runGeminiPerson.js";
 import type { GeminiPersonDeps, GeminiPersonResult } from "../workflows/gemini-person/runGeminiPerson.js";
+import { claimWriterTrial, closeExhaustedTrial, loadTrialRows, pickDueTrial } from "../workflows/writer-trial/writerTrialQueue.js";
+import type { TrialQueueDeps } from "../workflows/writer-trial/writerTrialQueue.js";
+import { runWriterTrial } from "../workflows/writer-trial/runWriterTrial.js";
+import type { WriterTrialDeps, WriterTrialResult } from "../workflows/writer-trial/runWriterTrial.js";
 import { acquireSingleInstanceLock } from "./lib/singleInstanceLock.js";
 
 export type GeminiPollDeps = {
@@ -37,13 +42,25 @@ export type GeminiPollDeps = {
   closeStale?: typeof closeExhausted;
   run?: (jobId: string) => Promise<GeminiPersonResult>;
   now?: () => Date;
+  /** writer 2단계 시험(WRITER_TRIAL). 그림자 대기가 없을 때만 집는다. */
+  isTrialEnabled?: () => boolean;
+  loadTrialRows?: () => Promise<PendingRow[]>;
+  trialQueue?: TrialQueueDeps;
+  claimTrial?: typeof claimWriterTrial;
+  closeTrial?: typeof closeExhaustedTrial;
+  runTrial?: (jobId: string) => Promise<WriterTrialResult>;
 };
 
 export type GeminiPollOutcome =
   | { picked: false; reason?: string }
-  | { picked: true; jobId: string; status: GeminiPersonResult["status"] | "lost_claim" | "closed_exhausted"; detail?: string };
+  | { picked: true; jobId: string; status: GeminiPersonResult["status"] | "lost_claim" | "closed_exhausted"; detail?: string; track?: "shadow" | "trial" };
 
 /** 실제 환경 배선: 페이지 갱신(토큰 있을 때만)·텔레그램(트랙 봇)·뷰어 행 조회. */
+export function realTrialDeps(): WriterTrialDeps {
+  const { hasManifestEntry, dispatchRefresh, pageUrlFor, notify } = realRunDeps();
+  return { hasManifestEntry, dispatchRefresh, pageUrlFor, notify };
+}
+
 export function realRunDeps(): GeminiPersonDeps {
   return {
     hasManifestEntry: async (id) => {
@@ -70,27 +87,54 @@ export function realRunDeps(): GeminiPersonDeps {
 
 /** 한 주기에 1건만 처리한다 - 1건이 최대 30분이고 맥에서 agy 세션을 겹쳐 돌릴 이유가 없다. */
 export async function pollGeminiPersonOnce(deps: GeminiPollDeps = {}): Promise<GeminiPollOutcome> {
-  if (!(deps.isEnabled ?? (() => isGeminiPersonShadowEnabled()))()) return { picked: false, reason: "switch_off" };
   const now = deps.now ?? (() => new Date());
-  const due = pickDue(await (deps.loadRows ?? (() => loadShadowRows()))(), now());
-  if (!due) return { picked: false };
+  // 1순위: 기존 인물 그림자(PERSON_GEMINI_SHADOW). 의미·동작은 그대로다.
+  if ((deps.isEnabled ?? (() => isGeminiPersonShadowEnabled()))()) {
+    const due = pickDue(await (deps.loadRows ?? (() => loadShadowRows()))(), now());
+    if (due) {
+      if (due.kind === "exhausted") {
+        await (deps.closeStale ?? closeExhausted)(due.id, deps.queue);
+        return { picked: true, jobId: due.id, status: "closed_exhausted", track: "shadow" };
+      }
+      const won = await (deps.claim ?? claimGeminiShadow)(due.id, deps.queue);
+      if (!won) return { picked: true, jobId: due.id, status: "lost_claim", track: "shadow" };
 
-  if (due.kind === "exhausted") {
-    await (deps.closeStale ?? closeExhausted)(due.id, deps.queue);
-    return { picked: true, jobId: due.id, status: "closed_exhausted" };
+      const run = deps.run ?? ((id: string) => runGeminiPerson(id, {}, realRunDeps()));
+      const result = await run(due.id);
+      return { picked: true, jobId: due.id, status: result.status, track: "shadow", detail: result.status === "failed" ? result.error : result.status === "skipped" ? result.reason : undefined };
+    }
   }
-  const won = await (deps.claim ?? claimGeminiShadow)(due.id, deps.queue);
-  if (!won) return { picked: true, jobId: due.id, status: "lost_claim" };
 
-  const run = deps.run ?? ((id: string) => runGeminiPerson(id, {}, realRunDeps()));
-  const result = await run(due.id);
-  return { picked: true, jobId: due.id, status: result.status, detail: result.status === "failed" ? result.error : result.status === "skipped" ? result.reason : undefined };
+  // 2순위: writer 2단계 시험(WRITER_TRIAL, 기본 꺼짐). 운영 조사가 끝난 job만 대기열에 보인다.
+  if (!(deps.isTrialEnabled ?? (() => isWriterTrialEnabled()))()) return { picked: false, reason: "switch_off" };
+  const trialDue = pickDueTrial(await (deps.loadTrialRows ?? (() => loadTrialRows()))(), now());
+  if (!trialDue) return { picked: false };
+  if (trialDue.kind === "exhausted") {
+    await (deps.closeTrial ?? closeExhaustedTrial)(trialDue.id, deps.trialQueue);
+    return { picked: true, jobId: trialDue.id, status: "closed_exhausted", track: "trial" };
+  }
+  const trialWon = await (deps.claimTrial ?? claimWriterTrial)(trialDue.id, deps.trialQueue);
+  if (!trialWon) return { picked: true, jobId: trialDue.id, status: "lost_claim", track: "trial" };
+  const runTrial = deps.runTrial ?? ((id: string) => runWriterTrial(id, {}, realTrialDeps()));
+  const trialResult = await runTrial(trialDue.id);
+  return { picked: true, jobId: trialDue.id, status: trialResult.status, track: "trial", detail: trialResult.status === "failed" ? trialResult.error : trialResult.status === "skipped" ? trialResult.reason : undefined };
 }
 
 async function main(): Promise<void> {
   const jobId = process.argv[2];
   if (jobId && !jobId.startsWith("--")) {
     const force = process.argv.includes("--force");
+    if (process.argv.includes("--trial")) {
+      console.log(`▶ [writer-trial] 수동 실행: ${jobId}${force ? " (force)" : ""}`);
+      const r = await runWriterTrial(jobId, { force }, realTrialDeps());
+      if (r.status === "done") {
+        for (const [k, v] of Object.entries(r.trial.variants ?? {})) console.log(`  ${k}: ${v?.status}${v?.error ? ` - ${v.error}` : ""} (${Math.round((v?.durationMs ?? 0) / 1000)}초)`);
+      } else if (r.status === "failed") {
+        console.error(`❌ 실패: ${r.error}`);
+        process.exitCode = 1;
+      } else console.log(`· 건너뜀: ${r.reason}`);
+      return;
+    }
     console.log(`▶ [gemini-person] 수동 실행: ${jobId}${force ? " (force)" : ""}`);
     const result = await runGeminiPerson(jobId, { force }, realRunDeps());
     if (result.status === "done") console.log(`✅ 완료 - "${result.shadow.title}" (${result.shadow.body?.length ?? 0}자, 페이지 갱신: ${result.refresh})`);
@@ -101,8 +145,8 @@ async function main(): Promise<void> {
     return;
   }
 
-  // 1건 최대 30분(호출 2 x 15분) - 락 stale은 그보다 길게 둔다. 짧으면 돌고 있는 위에 두 번째가 뜬다.
-  const lock = acquireSingleInstanceLock(resolve("logs/.gemini-person-poll.lock"), { staleMs: 50 * 60 * 1000 });
+  // 그림자 1건 최대 30분, 시험 1건은 agy 4회 + Codex 2회라 최대 약 100분이다 - 락 stale은 그보다 길게 둔다. 짧으면 돌고 있는 위에 두 번째가 뜬다.
+  const lock = acquireSingleInstanceLock(resolve("logs/.gemini-person-poll.lock"), { staleMs: 100 * 60 * 1000 });
   if (!lock) return;
   try {
     const outcome = await pollGeminiPersonOnce();

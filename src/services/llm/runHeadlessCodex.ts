@@ -41,6 +41,8 @@ export type RunHeadlessCodexOptions = {
   search?: boolean;
   timeoutMs?: number;
   cwd?: string;
+  /** `-m`으로 넘길 모델. 없으면 codex 설정(~/.codex/config.toml)의 기본 모델. */
+  model?: string;
 };
 
 export type RunHeadlessCodexResult =
@@ -141,6 +143,7 @@ export async function runHeadlessCodex(options: RunHeadlessCodexOptions): Promis
   // 웹 검색은 `-c tools.web_search=true`로 켠다. `--search`는 대화형 `codex`의 플래그이고
   // `codex exec`는 받지 않는다(2026-09-16 실측: "unexpected argument '--search' found").
   const args = ["exec", "--ephemeral", "--sandbox", "read-only", "--output-schema", schemaPath];
+  if (options.model) args.push("-m", options.model);
   if (options.search) args.push("-c", "tools.web_search=true");
   args.push("-");
 
