@@ -12,6 +12,8 @@ import type { ManuscriptManifest } from "./manuscriptManifest.js";
 import { renderManuscriptPage } from "./renderManuscriptPage.js";
 import { attachGeminiShadows } from "../gemini-person/geminiShadowView.js";
 import type { LoadShadows } from "../gemini-person/geminiShadowView.js";
+import { attachWriterTrials } from "../writer-trial/writerTrialView.js";
+import type { LoadTrials } from "../writer-trial/writerTrialView.js";
 import { removeReferencesBlock } from "./articleContentParts.js";
 
 /**
@@ -44,10 +46,11 @@ export function stripViewerReferences(manifest: ManuscriptManifest): ManuscriptM
 export async function writeManuscriptPages(
   manifest: ManuscriptManifest,
   generatedAt: Date = new Date(),
-  options: { loadShadows?: LoadShadows } = {}
+  options: { loadShadows?: LoadShadows; loadTrials?: LoadTrials } = {}
 ): Promise<string[]> {
   // 인물 제미나이 그림자 버전은 job.metadata가 원본이라 여기서 덧입힌다(실패해도 원고 페이지는 그대로 나간다).
   manifest = await attachGeminiShadows(manifest, options.loadShadows);
+  manifest = await attachWriterTrials(manifest, options.loadTrials);
   manifest = stripViewerReferences(manifest);
   const written: string[] = [];
   for (const track of TRACKS as readonly Track[]) {

@@ -25,6 +25,7 @@ const read = (file: string): string => readFileSync(join(WORKFLOWS, file), "utf-
     "job-publish-prepare.yml", // 준비 완료 알림 + 뷰어 배포
     "manuscripts-refresh.yml",
     "manuscript-edit.yml",
+    "writer-trial-pick.yml", // 선택 기록 뒤 뷰어 재배포
     "image-pick.yml", // 교체 완료 알림에 📄 버튼이 붙는다
   ];
   for (const file of needPagesUrl) {
