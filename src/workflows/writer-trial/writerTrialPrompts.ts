@@ -7,11 +7,21 @@
 import type { WriterTrialKind } from "../../config/writerTrial.js";
 import type { GeminiPersonExample } from "../gemini-person/geminiPersonPrompts.js";
 
-/** 설계 §2의 사용자 한 줄 지시문. [주제]는 job 키워드(= 브리프가 만들어진 주제)다. */
-export function trialInstruction(kind: WriterTrialKind, topic: string): string {
+/**
+ * 설계 §2의 사용자 한 줄 지시문. [주제]는 job 키워드(= 브리프가 만들어진 주제)다.
+ * targetChars(writer 3단계 운영 집필만): 괄호 안의 "(원고 글자 상한 없음)"을 "(분량은 공백 포함 약 N자)"로 바꾼다 -
+ * 설계 §1-2 "한 줄 지시에 분량만 더한다". 시험(G1·G2)과 보강 조사 프롬프트는 넘기지 않으므로 블라인드 때와 같다.
+ */
+export function trialInstruction(kind: WriterTrialKind, topic: string, targetChars?: number): string {
+  const tail = targetChars ? lengthInstruction(targetChars) : "(원고 글자 상한 없음)";
   return kind === "person"
-    ? `${topic} 최근 소식과 이전 작품 내용, 배역, 화제, 이슈 총 정리 (원고 글자 상한 없음)`
-    : `${topic} 새 소식과 이전 내용, 출연자, 화제, 이슈 총 정리 (원고 글자 상한 없음)`;
+    ? `${topic} 최근 소식과 이전 작품 내용, 배역, 화제, 이슈 총 정리 ${tail}`
+    : `${topic} 새 소식과 이전 내용, 출연자, 화제, 이슈 총 정리 ${tail}`;
+}
+
+/** 운영 집필 분량 한 줄(괄호 포함). zero-base 테스트가 이 문구만 허용한다. */
+export function lengthInstruction(targetChars: number): string {
+  return `(분량은 공백 포함 약 ${targetChars.toLocaleString("en-US")}자)`;
 }
 
 const RESEARCH_TAIL = "필요한 자료를 직접 판단해 조사하고 정리하라. 출처 URL을 남겨라.";
@@ -54,14 +64,17 @@ export function buildTrialWritePrompt(input: {
   /** G2일 때만: 운영 조사 파일. */
   operationalResearch?: string;
   examples?: readonly GeminiPersonExample[];
+  /** writer 3단계 운영 집필만: 분량 목표(공백 포함). 없으면 시험 때 문구 그대로다. */
+  targetChars?: number;
 }): string {
   const materials = input.operationalResearch
     ? ["[조사 자료 1 - 기존 조사]", input.operationalResearch, "", "[조사 자료 2 - 보강 조사]", input.researchNotes]
     : ["[조사 자료]", input.researchNotes];
   return [
     "아래 자료를 바탕으로 네이버 블로그 글을 한국어로 써라. 주제 요청은 다음과 같다.",
-    trialInstruction(input.kind, input.topic),
-    "글의 구성, 분량, 어조는 네가 판단해서 정한다.",
+    trialInstruction(input.kind, input.topic, input.targetChars),
+    // 분량 목표가 있으면 "분량은 네가 판단" 부분만 뺀다(지시끼리 어긋나지 않게). 그 밖의 문장은 시험 때와 같다.
+    input.targetChars ? "글의 구성과 어조는 네가 판단해서 정한다." : "글의 구성, 분량, 어조는 네가 판단해서 정한다.",
     "",
     OUTPUT_CONTRACT,
     ...exampleBlock(input.kind, input.examples ?? []),

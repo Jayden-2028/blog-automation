@@ -89,6 +89,9 @@ jobs:
           # writer 2단계 시험(2026-12, WRITER-STAGE2) 켜는 스위치 - dispatchResearch가 엔터 계열 job에 writerTrial 표식을 남긴다.
           # 미설정·빈 값 = 꺼짐, true = 켬. 맥미니 폴러는 맥 .env의 같은 이름 값을 읽는다 - 둘 다 켜야 돈다.
           WRITER_TRIAL: ${{ vars.WRITER_TRIAL }}
+          # writer 3단계(2026-12): ENT_WRITER=gemini면 위 시험(WRITER_TRIAL) 표식을 남기지 않는다 - 운영 G2와 시험이 함께 돌면
+          # 맥미니 agy 작업이 두 배가 된다. 전환 절차는 WRITER_TRIAL=false + ENT_WRITER=gemini 둘 다다.
+          ENT_WRITER: ${{ vars.ENT_WRITER }}
           BLOGGER_ENABLED: ${{ vars.BLOGGER_ENABLED }}
           BLOGGER_CLIENT_ID: ${{ secrets.BLOGGER_CLIENT_ID }}
           BLOGGER_CLIENT_SECRET: ${{ secrets.BLOGGER_CLIENT_SECRET }}

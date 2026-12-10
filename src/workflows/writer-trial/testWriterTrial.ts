@@ -18,7 +18,7 @@ import { applyClaims, changeRate, countHedges, parseClaims, reviewManuscript } f
 import { runWriterTrial } from "./runWriterTrial.js";
 import { aggregateTrials, formatReport } from "./writerTrialReport.js";
 import { claimWriterTrial, closeExhaustedTrial, pickDueTrial, TRIAL_STALE_START_MS } from "./writerTrialQueue.js";
-import { buildG1ResearchPrompt, buildG2SupplementPrompt, buildTrialWritePrompt, trialInstruction } from "./writerTrialPrompts.js";
+import { buildG1ResearchPrompt, buildG2SupplementPrompt, buildTrialWritePrompt, lengthInstruction, trialInstruction } from "./writerTrialPrompts.js";
 import { trialExampleLogNos } from "./writerTrialExamples.js";
 import { readWriterTrial, variantMetrics } from "./writerTrialTypes.js";
 import type { TrialVariant, WriterTrial } from "./writerTrialTypes.js";
@@ -89,6 +89,9 @@ async function main(): Promise<void> {
     const g2s = buildG2SupplementPrompt("entertainment", "환승연애5", "운영 조사 파일 본문");
     const w1 = buildTrialWritePrompt({ kind: "entertainment", topic: "환승연애5", researchNotes: "자체 조사 노트", examples: ex });
     const w2 = buildTrialWritePrompt({ kind: "person", topic: "수지", researchNotes: "보강 노트", operationalResearch: "운영 조사 파일 본문", examples: ex });
+    // writer 3단계 운영 G2: 지시문에 분량 한 줄만 더 붙는다(공백 포함 약 N자) - 이 한 줄만 대조에서 뺀다.
+    const w3 = buildTrialWritePrompt({ kind: "person", topic: "수지", researchNotes: "보강 노트", operationalResearch: "운영 조사 파일 본문", examples: ex, targetChars: 6700 });
+    assert(w3.includes(`수지 최근 소식과 이전 작품 내용, 배역, 화제, 이슈 총 정리 ${lengthInstruction(6700)}`) && !w3.includes("상한 없음"), "운영 G2 지시문 = 분량 한 줄");
     assert(g1r.includes("출처 URL을 남겨라") && g2s.includes("부족하거나 빠진 부분만") && g2s.includes("운영 조사 파일 본문"), "G1 조사·G2 보강 프롬프트");
     assert(w1.includes("# 제목") && w1.includes("[발행본 예시 1]") && w1.includes("엔터 글") && !w1.includes("기존 조사"), "G1 집필: 예시, 운영 조사 없음");
     assert(w2.includes("[조사 자료 1 - 기존 조사]") && w2.includes("[조사 자료 2 - 보강 조사]") && w2.includes("인물 글"), "G2 집필: 운영 조사 + 보강");
@@ -97,8 +100,8 @@ async function main(): Promise<void> {
     // zero-base 대조(테스트 기존 방식 그대로). 사용자 지시문 한 줄과 내용 자리표시는 대조에서 뺀다.
     const specFiles = ["prompts/research/researcher.md", "prompts/research/person-researcher.md", "prompts/writing/core-rules.md", "prompts/writing/writer.md", "docs/seo-guide.md"];
     for (const dir of ["prompts/writing/style", "prompts/writing/rules"]) for (const name of readdirSync(join(process.cwd(), dir))) specFiles.push(`${dir}/${name}`);
-    const strip = (t: string): string => t.replace(trialInstruction("entertainment", "환승연애5"), "").replace(trialInstruction("person", "수지"), "").replace("운영 조사 파일 본문", "").replace("자체 조사 노트", "").replace("보강 노트", "").replace(/예시 제목|예시 본문 문단입니다\./g, "");
-    const prompts = [g1r, g2s, w1, w2].map(strip).join("\n");
+    const strip = (t: string): string => t.replace(trialInstruction("entertainment", "환승연애5"), "").replace(trialInstruction("person", "수지"), "").replace(trialInstruction("person", "수지", 6700), "").replace("운영 조사 파일 본문", "").replace("자체 조사 노트", "").replace("보강 노트", "").replace(/예시 제목|예시 본문 문단입니다\./g, "");
+    const prompts = [g1r, g2s, w1, w2, w3].map(strip).join("\n");
     let compared = 0;
     for (const file of specFiles) {
       if (!existsSync(join(process.cwd(), file)) || !statSync(join(process.cwd(), file)).isFile()) continue;
@@ -247,21 +250,24 @@ async function main(): Promise<void> {
     assert(Boolean(readWriterTrial(meta)?.finishedAt && readWriterTrial(meta)?.error), "exhausted 닫기");
     assert((await claimWriterTrial("a", q)) === false, "끝난 것은 집지 않는다");
 
-    // 폴러: 그림자 우선, 없으면 시험, 스위치 꺼짐이면 시험 안 돎
+    // 폴러: (운영 G2 집필 >) 시험 > 그림자, 스위치 꺼짐이면 시험 안 돎 - writer 3단계에서 시험이 그림자 앞으로 왔다
     const trialCalls: string[] = [];
-    const common = { isEnabled: () => true, loadRows: async () => [] as PendingRow[], now: () => now, loadTrialRows: async () => rows, claimTrial: async () => true, runTrial: async (id: string) => (trialCalls.push(id), { status: "done" as const, trial: {} as WriterTrial }) };
+    const common = { isEnabled: () => true, loadWriteRows: async () => [], loadRows: async () => [] as PendingRow[], now: () => now, loadTrialRows: async () => rows, claimTrial: async () => true, runTrial: async (id: string) => (trialCalls.push(id), { status: "done" as const, trial: {} as WriterTrial }) };
     const o1 = await pollGeminiPersonOnce({ ...common, isTrialEnabled: () => true });
     assert(o1.picked && o1.track === "trial" && trialCalls[0] === "a", "그림자 대기 없으면 시험을 집는다");
     const o2 = await pollGeminiPersonOnce({ ...common, isTrialEnabled: () => false });
     assert(!o2.picked && trialCalls.length === 1, "WRITER_TRIAL 꺼짐이면 시험은 안 돈다");
     const shadowRuns: string[] = [];
-    const o3 = await pollGeminiPersonOnce({ ...common, isTrialEnabled: () => true, loadRows: async () => [{ id: "s", shadow: { requestedAt: "2026-12-01T00:00:00Z" } }], claim: async () => true, run: async (id) => (shadowRuns.push(id), { status: "skipped", reason: "t" }) });
-    assert(o3.picked && o3.track === "shadow" && shadowRuns[0] === "s" && trialCalls.length === 1, "그림자가 먼저다(기존 동작 유지)");
+    const withShadow = { loadRows: async () => [{ id: "s", shadow: { requestedAt: "2026-12-01T00:00:00Z" } }], claim: async () => true, run: async (id: string) => (shadowRuns.push(id), { status: "skipped" as const, reason: "t" }) };
+    const o3 = await pollGeminiPersonOnce({ ...common, ...withShadow, isTrialEnabled: () => true });
+    assert(o3.picked && o3.track === "trial" && shadowRuns.length === 0 && (trialCalls.length as number) === 2, "시험이 그림자보다 먼저다(writer 3단계 우선순위)");
+    const o3b = await pollGeminiPersonOnce({ ...common, ...withShadow, isTrialEnabled: () => false });
+    assert(o3b.picked && o3b.track === "shadow" && shadowRuns[0] === "s", "시험이 없으면 그림자");
     const o4 = await pollGeminiPersonOnce({ ...common, isEnabled: () => false, isTrialEnabled: () => true });
     assert(o4.picked && o4.track === "trial", "PERSON_GEMINI_SHADOW=false여도 시험은 독립으로 돈다");
     const o5 = await pollGeminiPersonOnce({ ...common, isTrialEnabled: () => true, claimTrial: async () => false });
     assert(o5.picked && o5.status === "lost_claim", "claim을 놓치면 건너뜀");
-    console.log("✅ 대기열·폴러 - 90분 시한·claim·그림자 우선·스위치 독립");
+    console.log("✅ 대기열·폴러 - 90분 시한·claim·시험 > 그림자·스위치 독립");
   }
 
   // ── 7) 뷰어: 블라인드·선택 기록·렌더 ──

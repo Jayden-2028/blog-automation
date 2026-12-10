@@ -249,4 +249,23 @@ const read = (file: string): string => readFileSync(join(WORKFLOWS, file), "utf-
   console.log("✅ 윤문 스킬: 두 워크플로가 게이트 변수를 넘기고, im-not-ai는 별도 스텝(continue-on-error + 성공/실패 echo)으로 설치하며, 시한이 넉넉하다");
 }
 
+// 7) writer 3단계(2026-12): ENT_WRITER 스위치는 **조사 끝(job-research)** 과 **조사 발화(telegram-update -
+//    dispatchWriterTrial 건너뛰기)** 두 곳에서 읽는다. 한쪽만 넘기면 repo variable을 켜도 러너에서는 claude다.
+//    75분 시한 감시의 Actions 쪽 그물(watchdog)은 job-write를 깨워야 하므로 토큰과 actions: write가 있어야 하고,
+//    감시 실패가 watchdog 본래 알림을 막으면 안 된다(continue-on-error).
+{
+  for (const file of ["job-research.yml", "telegram-update.yml"]) {
+    assert(/ENT_WRITER:\s*\$\{\{\s*vars\.ENT_WRITER\s*\}\}/.test(read(file)), `${file}가 ENT_WRITER를 넘기지 않는다 - 스위치를 켜도 러너에서는 항상 claude다`);
+  }
+  const yml = read("watchdog.yml");
+  assert(/permissions:[\s\S]*?actions:\s*write/.test(yml), "watchdog.yml에 actions: write가 없다 - 시한 넘긴 job의 job-write를 깨우지 못한다");
+  const start = yml.search(/^\s*- name: Gemini write deadline \(backstop\)\s*$/m);
+  assert(start > 0, "watchdog.yml에 제미나이 집필 시한 감시 단계가 없다");
+  const next = yml.indexOf("\n      - name:", start + 1);
+  const step = yml.slice(start, next === -1 ? undefined : next);
+  assert(/GITHUB_TOKEN:/.test(step) && /gemini-write:expire/.test(step), "시한 감시 단계에 토큰 또는 명령이 없다 - 토큰이 없으면 닫지도 않고 넘어간다");
+  assert(/continue-on-error:\s*true/.test(step) && /!cancelled\(\)/.test(step), "시한 감시 단계가 하드 실패이거나 앞 단계 실패 때 돌지 않는다");
+  console.log("✅ writer 3단계: ENT_WRITER가 두 워크플로에 넘어가고, watchdog이 시한 감시 그물(토큰·actions: write·continue-on-error)을 갖는다");
+}
+
 console.log("\n✅ testWorkflowEnv 전체 통과");

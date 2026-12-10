@@ -57,6 +57,8 @@ import { ACQUISITION_LABEL } from "../workflows/images/imageEditRequest.js";
 import { publishArticleToBlogspot } from "../workflows/publish/publishArticleToBlogspot.js";
 import type { PublishArticleToBlogspotResult } from "../workflows/publish/publishArticleToBlogspot.js";
 import { WRITE_TIMEOUT_MS } from "../workflows/writing/runArticleJob.js";
+import { GEMINI_WRITE_DEADLINE_MS } from "../config/entWriter.js";
+import { isGeminiWritePending, readGeminiWrite } from "../workflows/gemini-write/geminiWriteTypes.js";
 import { isTranslationInProgress, koreaplainStageOf } from "../workflows/translation/koreaplainStage.js";
 import type { CreateArticleJobResult } from "../repositories/ArticleJobRepository.js";
 import type { ArticleReviewAction } from "./articleReviewCallbackData.js";
@@ -1023,10 +1025,15 @@ export class TelegramBot {
     return job.status === "researching" || job.status === "selected";
   }
 
-  /** writing 상태로 머문 지 WRITE_STUCK_THRESHOLD_MS를 넘었는지(=이전 시도가 죽었다고 볼 수 있는지). */
+  /**
+   * writing 상태로 머문 지 WRITE_STUCK_THRESHOLD_MS를 넘었는지(=이전 시도가 죽었다고 볼 수 있는지).
+   * 맥미니 제미나이 집필을 기다리는 job(writer 3단계, geminiWrite 대기 중)은 시한(75분)+5분까지 멈춘 것으로 보지 않는다 -
+   * 그 전에 [다시 시도]를 주면 맥이 쓰는 중에 Claude 집필이 겹쳐 뜬다.
+   */
   private isWriteStuck(job: ArticleJobRow): boolean {
     const elapsedMs = Date.now() - new Date(job.updated_at).getTime();
-    return elapsedMs >= WRITE_STUCK_THRESHOLD_MS;
+    const threshold = isGeminiWritePending(readGeminiWrite(job.metadata)) ? GEMINI_WRITE_DEADLINE_MS + 5 * 60 * 1000 : WRITE_STUCK_THRESHOLD_MS;
+    return elapsedMs >= threshold;
   }
 
   /** 작성/조사 실패가 기록돼 있는지(runArticleJob이 실패 때 metadata.lastError에 "[writing] ..."/"[research] ..."를 남긴다). */
