@@ -18,13 +18,20 @@ import type {
   SendKeywordNotificationResult,
 } from "../../types/keywordNotification.js";
 
+/** 테스트 주입용. 운영 호출은 두 번째 인자를 생략한다. */
+export type SendKeywordNotificationDeps = {
+  fetchTop?: typeof fetchTopKeywordsForNotification;
+  generateSummaries?: typeof generateKeywordSummaries;
+};
+
 export async function sendKeywordNotification(
-  options: SendKeywordNotificationOptions = {}
+  options: SendKeywordNotificationOptions = {},
+  deps: SendKeywordNotificationDeps = {}
 ): Promise<SendKeywordNotificationResult> {
   const topN = options.topN ?? 10;
   const dryRun = options.dryRun ?? false;
 
-  const fetched = await fetchTopKeywordsForNotification(topN, options.runId, options.excludeItem);
+  const fetched = await (deps.fetchTop ?? fetchTopKeywordsForNotification)(topN, options.runId, options.excludeItem);
   if (!fetched) {
     return { sent: false, reason: "no_data", payload: null, messages: [] };
   }
@@ -35,14 +42,17 @@ export async function sendKeywordNotification(
   // 반대로 20자 요약(2026-09-15)은 여기서 전부(최대 topN건) 만든다 - 사용자가 고르기 "전에"
   // 화면에서 바로 보여야 하는 정보라 선택을 기다릴 수 없다. 항목마다 호출하지 않고 1콜로 묶는다
   // (generateKeywordSummaries.ts 참고). 실패해도 던지지 않으므로 알림 발송 자체는 막지 않는다.
-  const summaries = await generateKeywordSummaries(
-    fetched.items.map((item) => ({
-      keyword: item.keyword,
-      headline: item.headline,
-      seedQuery: item.seedQuery,
-      category: item.category,
-    }))
-  );
+  // summaryOf가 있으면(Codex 라인, 2026-12-10) 호출자가 준 요약을 쓰고 Claude 호출은 건너뛴다.
+  const summaries = options.summaryOf
+    ? fetched.items.map((item) => options.summaryOf!(item))
+    : await (deps.generateSummaries ?? generateKeywordSummaries)(
+        fetched.items.map((item) => ({
+          keyword: item.keyword,
+          headline: item.headline,
+          seedQuery: item.seedQuery,
+          category: item.category,
+        }))
+      );
   const items = fetched.items.map((item, index) => ({ ...item, summary: summaries[index] ?? null }));
 
   const payload: KeywordNotificationPayload = { run: fetched.run, items };
@@ -54,6 +64,8 @@ export async function sendKeywordNotification(
     sections: options.sections,
     evergreen: options.evergreen,
     itemBadge: options.itemBadge,
+    omitSeedQuery: options.omitSeedQuery,
+    headerDetail: options.headerDetail,
   });
   const messages = chunks.map((chunk) => chunk.text);
   // 항목마다 메시지가 따로 가므로(formatNotificationMessage 참고) 각 메시지에 그 항목의

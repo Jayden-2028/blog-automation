@@ -83,6 +83,15 @@ export type SendKeywordNotificationOptions = {
    */
   evergreen?: boolean;
   /**
+   * 항목별 요약을 호출자가 직접 준다(2026-12-10, Codex 라인). 주면 Claude 요약 호출(generateKeywordSummaries)을 **건너뛰고**
+   * 이 함수가 돌려준 값을 쓴다 - Codex 쪽 결과에 Claude가 섞이지 않게 하려는 것이다. 생략하면 기존 동작.
+   */
+  summaryOf?: (item: NotificationKeywordItem) => string | null;
+  /** true면 항목의 "seedQuery: … · category: …" 줄을 뺀다(Codex 라인은 seed가 keyword와 같아 중복이다). 기본 false. */
+  omitSeedQuery?: boolean;
+  /** 헤더 3번째 줄(Seed·후보·클러스터 통계) 대체 문구. 수집 통계가 없는 run(Codex 라인)용. 생략하면 기존 통계 줄. */
+  headerDetail?: string;
+  /**
    * 커뮤니티 유래 키워드의 seedQuery 목록. 해당 항목에 📡를 붙여 "커뮤니티 화제"임을 보여 준다
    * (2026-10-05 개편 - 커뮤니티 수집이 엔터 회차에 통합돼 독립 알림이 사라졌다).
    */
