@@ -238,12 +238,18 @@ async function waitForEveningRun(deps: EntCodexRunDeps, sendDeadline: Date): Pro
   }
 }
 
+/** 손으로 돌릴 때 Codex 시도에 주는 시간(30분 x 2 + 여유). */
+export const MANUAL_RUN_BUDGET_MS = 65 * 60 * 1000;
+
 export async function runEntCodexTopics(deps: EntCodexRunDeps, options: EntCodexRunOptions = {}): Promise<EntCodexRunResult> {
   const dryRun = options.dryRun ?? false;
   const start = deps.now();
   const date = kstDateString(start);
   const sendDeadline = kstTimeOfDay(start, ENT_CODEX_SEND_DEADLINE_KST);
-  const failDeadline = kstTimeOfDay(start, ENT_CODEX_FAIL_DEADLINE_KST);
+  // 19:30 마감은 17:20 정기 실행용이다. 손으로 돌리는 미리보기(--dry-run)·즉시 발송(--no-wait)은 시각과 무관하게
+  // 시작부터 Codex 2회 시도분(30분 x 2)+여유를 준다 - 마감이 지난 밤에 돌리면 시도조차 못 하던 문제(12/10 실측).
+  const failDeadline =
+    dryRun || options.noWait ? new Date(start.getTime() + MANUAL_RUN_BUDGET_MS) : kstTimeOfDay(start, ENT_CODEX_FAIL_DEADLINE_KST);
 
   // ① 멱등: 오늘 이미 발송한 Codex run이 있으면 끝. ② 저장만 되고 발송 못 한 run은 재사용한다.
   let run: DiscoveryRunRow | null = null;
