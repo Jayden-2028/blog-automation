@@ -383,7 +383,7 @@ function harness(options: { job?: ArticleJobRow | null; responses?: RunAgyResult
 
   // 폴러: 한 주기에 1건, 스위치, 잃은 claim
   const ran: string[] = [];
-  const base = { now: () => now, loadRows: async () => rows, claim: async () => true, run: async (id: string) => { ran.push(id); return { status: "skipped", reason: "t" } as const; } };
+  const base = { now: () => now, loadWriteRows: async () => [], isTrialEnabled: () => false, loadRows: async () => rows, claim: async () => true, run: async (id: string) => { ran.push(id); return { status: "skipped", reason: "t" } as const; } };
   const out = await pollGeminiPersonOnce(base);
   assert(out.picked && out.jobId === "older" && ran.length === 1, "한 주기에 가장 오래된 1건만 돌린다");
   assert(!(await pollGeminiPersonOnce({ ...base, isEnabled: () => false })).picked && ran.length === 1, "스위치 꺼짐이면 아무것도 집지 않는다");

@@ -20,6 +20,11 @@ name: keyword-collection-watchdog
 on:
   workflow_dispatch: {}
 
+# writer 3단계: 제미나이 집필 시한 감시가 job-write를 큐에 올린다(heavy-pipeline 큐 → workflow_dispatch).
+permissions:
+  contents: read
+  actions: write
+
 concurrency:
   group: watchdog
   cancel-in-progress: false
@@ -49,3 +54,15 @@ jobs:
           SERPER_CREDITS_PURCHASED: ${{ vars.SERPER_CREDITS_PURCHASED }}
           SERPER_CREDITS_PURCHASED_AT: ${{ vars.SERPER_CREDITS_PURCHASED_AT }}
         run: npm run job:watchdog
+
+      # writer 3단계(2026-12, WRITER-STAGE3 §1-3): 맥미니 제미나이 집필(job.metadata.geminiWrite)이 요청 뒤 75분 안에
+      # 끝나지 않은 job을 Claude 집필로 넘긴다. 1차 감시는 맥 폴러(2분 주기)이고 이 단계는 **맥이 죽었을 때의 백스톱**이다
+      # (새 cron을 만들지 않으려고 이미 하루 한 번 도는 이 워크플로에 붙였다). 감시가 실패해도 키워드 감시 결과는 그대로다.
+      - name: Gemini write deadline (backstop)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npm run gemini-write:expire

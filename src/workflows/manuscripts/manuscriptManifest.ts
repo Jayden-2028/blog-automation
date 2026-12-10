@@ -145,6 +145,8 @@ export type ManuscriptEntry = {
    * body와 따로 둔다(네이버에 붙여넣는 글에는 참고 링크를 넣지 않는다). 다른 트랙은 비어 있다.
    */
   sources?: ManuscriptSource[] | null;
+  /** 원고 출처(writer 3단계, job.metadata.writerSource). "gemini-g2" | "claude" | "claude-fallback:<사유>". 옛 원고는 없다. */
+  writerSource?: string | null;
 };
 
 /** 후보 클릭 교체 1건의 처리 결과. */

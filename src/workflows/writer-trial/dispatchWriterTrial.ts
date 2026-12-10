@@ -3,6 +3,8 @@
 //
 // 규칙: WRITER_TRIAL이 켜져 있을 때만 / 대상 카테고리(writerTrialKindOf) / status=selected / 재조사(forceFreshResearch) 아님 / 멱등.
 
+import { entWriterMode } from "../../config/entWriter.js";
+import type { EntWriterMode } from "../../config/entWriter.js";
 import { isWriterTrialEnabled, writerTrialKindOf } from "../../config/writerTrial.js";
 import { ArticleJobRepository } from "../../repositories/ArticleJobRepository.js";
 import type { ArticleJobRow } from "../../types/database.js";
@@ -12,6 +14,8 @@ export type DispatchWriterTrialResult = { dispatched: true } | { dispatched: fal
 
 export type DispatchWriterTrialDeps = {
   isEnabled?: () => boolean;
+  /** writer 3단계: ENT_WRITER=gemini면 시험을 건너뛴다(운영 G2와 시험이 함께 켜져 agy 작업이 두 배가 되는 것을 막는다). */
+  entWriter?: () => EntWriterMode;
   findJob?: (jobId: string) => Promise<ArticleJobRow | null>;
   mergeMetadata?: (jobId: string, patch: Record<string, unknown>) => Promise<unknown>;
   now?: () => Date;
@@ -20,6 +24,7 @@ export type DispatchWriterTrialDeps = {
 export async function dispatchWriterTrial(jobId: string, deps: DispatchWriterTrialDeps = {}): Promise<DispatchWriterTrialResult> {
   try {
     if (!(deps.isEnabled ?? (() => isWriterTrialEnabled()))()) return { dispatched: false, reason: "switch_off" };
+    if ((deps.entWriter ?? (() => entWriterMode()))() === "gemini") return { dispatched: false, reason: "ent_writer_gemini" };
     const findJob = deps.findJob ?? ((id: string) => ArticleJobRepository.findById(id));
     const merge = deps.mergeMetadata ?? ((id: string, patch: Record<string, unknown>) => ArticleJobRepository.mergeMetadata(id, patch));
 

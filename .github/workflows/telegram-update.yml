@@ -89,6 +89,9 @@ jobs:
           # writer 2단계 시험(2026-12, WRITER-STAGE2) 켜는 스위치 - dispatchResearch가 엔터 계열 job에 writerTrial 표식을 남긴다.
           # 미설정·빈 값 = 꺼짐, true = 켬. 맥미니 폴러는 맥 .env의 같은 이름 값을 읽는다 - 둘 다 켜야 돈다.
           WRITER_TRIAL: ${{ vars.WRITER_TRIAL }}
+          # writer 3단계(2026-12): ENT_WRITER=gemini면 위 시험(WRITER_TRIAL) 표식을 남기지 않는다 - 운영 G2와 시험이 함께 돌면
+          # 맥미니 agy 작업이 두 배가 된다. 전환 절차는 WRITER_TRIAL=false + ENT_WRITER=gemini 둘 다다.
+          ENT_WRITER: ${{ vars.ENT_WRITER }}
           BLOGGER_ENABLED: ${{ vars.BLOGGER_ENABLED }}
           BLOGGER_CLIENT_ID: ${{ secrets.BLOGGER_CLIENT_ID }}
           BLOGGER_CLIENT_SECRET: ${{ secrets.BLOGGER_CLIENT_SECRET }}
@@ -115,3 +118,17 @@ jobs:
           # 미설정이면 코드 기본값(20)을 쓴다. 조절은 vars에서 - 코드 수정·배포가 필요 없다.
           BLOGGER_DAILY_LIMIT: ${{ vars.BLOGGER_DAILY_LIMIT }}
         run: npm run job:telegram-update
+
+      # writer 3단계(2026-12, 팀장 보강 1): 제미나이 집필 75분 시한 감시의 **기회 호출**. 사용자가 봇·뷰어를 쓰는 시간대에
+      # 가장 자주 도는 run이라, 맥미니가 죽었을 때 Claude 대체까지의 지연을 대부분 줄인다(주 감시는 맥 폴러, 그물은 watchdog).
+      # 텔레그램 처리 **뒤에** 두고 fail-open이다 - 실패하거나 느려도(2분) 위 처리 결과를 바꾸지 않는다.
+      # 여러 곳이 동시에 닫아도 조건부 갱신이라 job-write 큐 등록은 한 번뿐이다(geminiWriteTransition.ts).
+      - name: Gemini write deadline (opportunistic)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npm run gemini-write:expire

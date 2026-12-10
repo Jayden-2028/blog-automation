@@ -27,6 +27,7 @@ import type { ManuscriptImage, ManuscriptManifest, ManuscriptTopicEntry, ViewerE
 import { toGeminiPageView } from "../gemini-person/geminiShadowView.js";
 import type { GeminiPageView } from "../gemini-person/geminiShadowView.js";
 import { toTrialPageView } from "../writer-trial/writerTrialView.js";
+import { writerSourceLabel } from "../gemini-write/geminiWriteTypes.js";
 import type { TrialPageView } from "../writer-trial/writerTrialView.js";
 import { DEFAULT_TRACK } from "../../notifications/telegramTracks.js";
 import { TISTORY_CONFIG } from "../../config/publishTargets.js";
@@ -86,6 +87,8 @@ type PageTopic = {
   date: string;
   title: string;
   sourceTag: "instagram" | null;
+  /** 원고 출처 한 줄(writer 3단계). 옛 원고는 null. */
+  writerLabel: string | null;
   sourceUrl: string | null;
   searchDescription: string | null;
   slug: string | null;
@@ -276,6 +279,7 @@ function toPageTopic(entry: ManuscriptTopicEntry): PageTopic {
     date: entry.date,
     title: m.title,
     sourceTag: m.sourceTag ?? null,
+    writerLabel: writerSourceLabel(m.writerSource),
     sourceUrl: m.sourceUrl ?? null,
     searchDescription: m.searchDescription,
     slug: m.slug,
@@ -1607,6 +1611,7 @@ ${publishButton ? publishScript(publishButton) : ""}
       sub.push(blocks.length > 0
         ? "이미지 " + blocks.length + "자리 · 생성 " + madeCount + "장"
         : '<span class="bad">이미지 자리 없음</span>');
+      if (topic.writerLabel) sub.push(esc(topic.writerLabel));
       sub.push("<code>" + esc(topic.jobId.slice(0, 8)) + "</code>");
 
       var h = shadowTabsHtml(topic, "orig");

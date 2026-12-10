@@ -77,6 +77,12 @@ import { personBlockedWriteError } from "./personWriteGate.js";
 import { generateArticleImages } from "./generateArticleImages.js";
 import type { GenerateArticleImagesResult } from "./generateArticleImages.js";
 import { runArticleReview } from "../review/runArticleReview.js";
+import { attemptG2Draft } from "../gemini-write/attemptG2Draft.js";
+import type { RunMeta } from "../gemini-write/buildG2Draft.js";
+import { decideWriterPlan } from "../gemini-write/decideWriterPlan.js";
+import type { WriterPlan } from "../gemini-write/decideWriterPlan.js";
+import { transitionGeminiWrite } from "../gemini-write/geminiWriteTransition.js";
+import type { WriterSource } from "../gemini-write/geminiWriteTypes.js";
 import type { ArticleReviewResult } from "../review/runArticleReview.js";
 import type { ArticleJobRow, ArticleRow, SourceAuthorityLevel, SourceInsert, SourceRow } from "../../types/database.js";
 
@@ -783,6 +789,10 @@ export type RunWritingStageOptions = {
   researchOptions?: RunResearchStageOptions;
   /** false로 주면 이미지 생성을 건너뛴다(테스트). 기본은 ARTICLE_IMAGE_GENERATION 플래그를 따른다. */
   generateImages?: boolean;
+  /** writer 3단계 G2 모드의 메타·이미지 자리 Claude 1콜 주입 지점(테스트용). 기본은 runHeadlessClaude. */
+  runG2Meta?: RunMeta;
+  /** 테스트 주입: 지금 시각(제미나이 집필 시한 판정). */
+  now?: () => Date;
 };
 
 async function defaultRunWriter(prompt: string): Promise<{ ok: true; rawOutput: string } | { ok: false; error: string }> {
@@ -900,11 +910,29 @@ export async function runWritingStage(
     return { status: "failed", error: blockedError };
   }
 
+  // writer 3단계: 맥미니 G2 결과가 있으면 그 문장으로, 없거나 실패면 Claude로 쓴다. geminiWrite가 없으면(스위치 꺼짐)
+  // 언제나 Claude - 지금 경로 그대로다. 맥이 아직 쓰는 중(시한 전)이면 건너뛴다 - 끝나면 맥이 다시 깨운다.
+  const nowFn = options.now ?? (() => new Date());
+  let plan = decideWriterPlan(job.metadata, nowFn());
+  if (plan.mode === "wait") return { status: "skipped", reason: plan.reason };
+  if (plan.mode === "claude" && plan.markTimeout) {
+    // 시한 넘긴 대기를 여기서 닫는다 - 조건부 갱신이라 맥 저장·다른 감시와 동시에 와도 한쪽만 이긴다.
+    // 지면(그사이 맥이 저장했거나 감시가 먼저 닫았다) 다시 읽어 그 결과로 판정한다(맥 결과가 있으면 그것으로 쓴다).
+    const mark = plan.markTimeout;
+    const r = await transitionGeminiWrite(jobId, { requestedAt: mark.requestedAt ?? "", allow: () => true }, () => mark);
+    if (!r.won) {
+      const fresh = await ArticleJobRepository.findById(jobId);
+      if (fresh) plan = decideWriterPlan(fresh.metadata, nowFn());
+      if (plan.mode === "wait") return { status: "skipped", reason: plan.reason };
+      if (plan.mode === "claude") plan = { mode: "claude", source: plan.source };
+    }
+  }
+
   const startedAt = Date.now();
   await ArticleJobRepository.updateStatus(jobId, "writing");
 
   try {
-    return await runWritingStageInner(job, jobId, options, sources, researchPath, startedAt);
+    return await runWritingStageInner(job, jobId, options, sources, researchPath, startedAt, plan);
   } catch (error) {
     const message = describeError(error);
     await ArticleJobRepository.mergeMetadata(jobId, { lastError: `[writing] ${message}` });
@@ -918,7 +946,8 @@ async function runWritingStageInner(
   options: RunWritingStageOptions,
   sources: SourceRow[],
   researchPath: string,
-  startedAt: number
+  startedAt: number,
+  initialPlan: Exclude<WriterPlan, { mode: "wait" }> = { mode: "claude", source: "claude" }
 ): Promise<RunWritingStageResult> {
   // headline도 함께 본다 - 키워드가 짧게 정제돼 의학 어휘가 빠졌더라도 원문 제목에는 남아 있을 수 있다.
   const isMedical = isMedicalTopic(job.keyword) || (job.headline ? isMedicalTopic(job.headline) : false);
@@ -935,7 +964,29 @@ async function runWritingStageInner(
   // 확인 요청/거부성 텍스트로 응답하는 경우가 있는데, 그동안은 이 내용이 완전히 유실됐다.
   let rawOutput: string | null = null;
 
-  if (fileModifiedWithin(draftPath, 2 * 60 * 60 * 1000)) {
+  // G2 모드(writer 3단계): 제미나이 문장은 그대로 두고 형식만 맞춘 draft 파일을 만든다. 메타 JSON이 두 번 깨지면
+  // Claude 집필로 넘긴다(claude-fallback:meta). 브리프 재작성·writer 호출·최근 draft 재사용을 모두 건너뛴다.
+  const researchForVerdict = initialPlan.mode === "g2" ? await readFile(researchPath, "utf8").catch(() => "") : "";
+  const g2 = await attemptG2Draft(initialPlan, {
+    keyword: job.keyword,
+    category: job.category,
+    sources: sources.flatMap((src) => (src.url ? [{ title: src.title ?? src.url, url: src.url }] : [])),
+    verdict: initialPlan.mode === "g2" ? (parseResearchFile(researchForVerdict).verdict ?? null) : null,
+    runMeta: options.runG2Meta,
+  });
+  const writerSource: WriterSource = g2.writerSource;
+  const g2Model: string | null = g2.draft ? g2.draft.model : null;
+  if (g2.draft) {
+    await writeFile(draftPath, g2.draft.text, "utf8");
+    console.log(`ℹ️ [writing] G2 모드 - 제미나이 원고에 형식만 맞췄습니다(메타 ${g2.draft.attempts}회, 이미지 자리 ${g2.draft.meta.images.length}개)`);
+  } else if (g2.error) {
+    console.warn(`⚠️ [writing] G2 메타·이미지 자리 생성 실패 - Claude 집필로 넘깁니다: ${g2.error}`);
+  }
+  const isG2 = g2Model !== null;
+
+  if (isG2) {
+    // 위에서 draft 파일을 이미 썼다.
+  } else if (fileModifiedWithin(draftPath, 2 * 60 * 60 * 1000)) {
     console.log(`ℹ️ [writing] 최근 draft 파일 재사용(재작성 생략): ${draftPath}`);
   } else {
     // 브리프를 리서치에 비추어 다시 쓴다(2026-09-22). 1차는 **제목만 보고** 만든 추정이라
@@ -994,7 +1045,8 @@ async function runWritingStageInner(
   }
   const parsedRaw = parseDraftFile(draftText);
   // 저장 직전 규칙 집행(core-rules.md): 코드가 지울 수 있는 것은 지우고, 남은 위반은 한 번만 고치게 한다.
-  const enforced = options.enforceRules === false
+  // G2 모드는 건너뛴다(writer 3단계 §1-4) - 규격 문체가 제미나이 문장을 덮어쓰지 않게 한다. 마커 짝 검사는 아래에서 그대로 돈다.
+  const enforced = options.enforceRules === false || isG2
     ? null
     : await enforceWritingRules({ body: parsedRaw.body, category: job.category, runFixer: options.runRuleFixer });
   const parsed = enforced ? { ...parsedRaw, body: enforced.body } : parsedRaw;
@@ -1056,7 +1108,7 @@ async function runWritingStageInner(
     title,
     content,
     status: "review",
-    ai_model: "claude-headless(writer.md+rules/humanize.md 자체 윤문)",
+    ai_model: isG2 ? `${g2Model}(G2 + Codex 사실 검수)` : "claude-headless(writer.md+rules/humanize.md 자체 윤문)",
   });
 
   // 생성된 이미지를 images 테이블에 기록한다(article.id가 생긴 뒤에만 가능하다).
@@ -1155,6 +1207,8 @@ async function runWritingStageInner(
     imageCounts: { succeeded: imageGeneration.images.length, failed: imageGeneration.failures.length },
     imageFailures: imageGeneration.failures,
     imageGenerationHeld,
+    // 원고 출처(writer 3단계). 제미나이 요청이 없던 job(스위치 꺼짐)은 키를 남기지 않는다 - 지금 경로 그대로다.
+    ...(writerSource !== "claude" ? { writerSource } : {}),
     sourceCounts: {
       total: sources.length,
       official: sources.filter((s) => s.authority === "official").length,
