@@ -102,14 +102,15 @@ function formatItemBlock(
   item: NotificationKeywordItem,
   isCommunity = false,
   evergreen = false,
-  badge: string | null = null
+  badge: string | null = null,
+  omitSeedQuery = false
 ): string {
   const keyword = escapeTelegramHtml(item.keyword);
 
   // 뱃지는 📡(커뮤니티 유래) 뒤에 붙는다. 사회 리포트의 🔥(공분 신호)가 지금 유일한 쓰임이다.
   const prefix = `${isCommunity ? "📡 " : ""}${badge ? `${escapeTelegramHtml(badge)} ` : ""}`;
   const lines: string[] = [`<b>${item.rank}. ${prefix}${keyword}</b>`];
-  if (item.seedQuery) {
+  if (item.seedQuery && !omitSeedQuery) {
     lines.push(`   seedQuery: ${escapeTelegramHtml(item.seedQuery)} · category: ${escapeTelegramHtml(item.category ?? "N/A")}`);
   }
   // 20자 내외 요약(2026-09-15 사용자 요청, generateKeywordSummaries.ts) - 클릭 전에 무슨
@@ -153,6 +154,10 @@ export type FormatNotificationMessageOptions = {
    * 점수에는 넣지 않고 표시만 한다(`socialReportSections.socialItemBadge`).
    */
   itemBadge?: (item: NotificationKeywordItem) => string | null;
+  /** 항목의 seedQuery·category 줄을 뺀다(2026-12-10, Codex 라인). 기본 false = 기존과 같다. */
+  omitSeedQuery?: boolean;
+  /** 헤더 3번째 줄(Seed·후보·클러스터 통계) 대체 문구(2026-12-10, Codex 라인). 생략하면 기존 통계 줄. */
+  headerDetail?: string;
 };
 
 export function formatNotificationMessage(
@@ -168,8 +173,9 @@ export function formatNotificationMessage(
     text:
       `${headerTitle}\n` +
       `${formatDateHeader(run.startedAt)} · run #${run.id}\n` +
-      `Seed ${run.activeSeedsCount}개 · 후보 ${run.candidatesCount}건 · 클러스터 ${run.clustersCount}개 · ` +
-      `${run.categories.length}개 카테고리` +
+      (options.headerDetail ??
+        `Seed ${run.activeSeedsCount}개 · 후보 ${run.candidatesCount}건 · 클러스터 ${run.clustersCount}개 · ` +
+          `${run.categories.length}개 카테고리`) +
       (headerNote ? `\n${headerNote}` : ""),
     ranks: [],
   };
@@ -182,7 +188,13 @@ export function formatNotificationMessage(
     (item.seedQuery !== null && communityQueries.has(item.seedQuery.trim().toLowerCase()));
   const toChunk = (item: NotificationKeywordItem): NotificationMessageChunk => ({
     text: truncateForTelegram(
-      formatItemBlock(item, isCommunityItem(item), options.evergreen ?? false, options.itemBadge?.(item) ?? null)
+      formatItemBlock(
+        item,
+        isCommunityItem(item),
+        options.evergreen ?? false,
+        options.itemBadge?.(item) ?? null,
+        options.omitSeedQuery ?? false
+      )
     ),
     ranks: [item.rank],
   });

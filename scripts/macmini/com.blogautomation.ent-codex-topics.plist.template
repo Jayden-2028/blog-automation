@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 엔터 주제 제안 Codex 라인(2026-12-10, ENT-CODEX-TOPICS-2026-12.md). 템플릿이다 - 아무것도 자동으로 등록하지 않는다.
+     매일 17:20(맥미니 로컬 시각 = KST 전제 - `date`로 확인) 하루 1회 StartCalendarInterval. install-launchd.sh의 "HH:MM" 방식과 같다.
+     REPO_PATH·HOME_PATH를 맥미니 경로로 바꿔 ~/Library/LaunchAgents/ 에 복사한다(docs/ai-handoff/ENT_CODEX_TOPICS.md).
+     install-launchd.sh의 JOBS 목록에는 일부러 넣지 않았다 - 전체 install이 이 라인을 승인 없이 켜지 않게 하려는 것이다.
+     RunAtLoad=false: 등록하는 순간 도는 일이 없어야 한다(수동 1회는 run-ent-codex-topics.sh를 직접 부른다). -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.blogautomation.ent-codex-topics</string>
+  <key>ProgramArguments</key><array><string>/bin/bash</string><string>REPO_PATH/scripts/macmini/run-ent-codex-topics.sh</string></array>
+  <key>WorkingDirectory</key><string>REPO_PATH</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:HOME_PATH/.local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>17</integer><key>Minute</key><integer>20</integer></dict>
+  <key>RunAtLoad</key><false/>
+  <key>StandardOutPath</key><string>/dev/null</string>
+  <key>StandardErrorPath</key><string>/dev/null</string>
+</dict></plist>
