@@ -81,6 +81,7 @@ import { attemptG2Draft } from "../gemini-write/attemptG2Draft.js";
 import type { RunMeta } from "../gemini-write/buildG2Draft.js";
 import { decideWriterPlan } from "../gemini-write/decideWriterPlan.js";
 import type { WriterPlan } from "../gemini-write/decideWriterPlan.js";
+import { transitionGeminiWrite } from "../gemini-write/geminiWriteTransition.js";
 import type { WriterSource } from "../gemini-write/geminiWriteTypes.js";
 import type { ArticleReviewResult } from "../review/runArticleReview.js";
 import type { ArticleJobRow, ArticleRow, SourceAuthorityLevel, SourceInsert, SourceRow } from "../../types/database.js";
@@ -911,10 +912,20 @@ export async function runWritingStage(
 
   // writer 3단계: 맥미니 G2 결과가 있으면 그 문장으로, 없거나 실패면 Claude로 쓴다. geminiWrite가 없으면(스위치 꺼짐)
   // 언제나 Claude - 지금 경로 그대로다. 맥이 아직 쓰는 중(시한 전)이면 건너뛴다 - 끝나면 맥이 다시 깨운다.
-  const plan = decideWriterPlan(job.metadata, (options.now ?? (() => new Date()))());
+  const nowFn = options.now ?? (() => new Date());
+  let plan = decideWriterPlan(job.metadata, nowFn());
   if (plan.mode === "wait") return { status: "skipped", reason: plan.reason };
   if (plan.mode === "claude" && plan.markTimeout) {
-    await ArticleJobRepository.mergeMetadata(jobId, { geminiWrite: plan.markTimeout });
+    // 시한 넘긴 대기를 여기서 닫는다 - 조건부 갱신이라 맥 저장·다른 감시와 동시에 와도 한쪽만 이긴다.
+    // 지면(그사이 맥이 저장했거나 감시가 먼저 닫았다) 다시 읽어 그 결과로 판정한다(맥 결과가 있으면 그것으로 쓴다).
+    const mark = plan.markTimeout;
+    const r = await transitionGeminiWrite(jobId, { requestedAt: mark.requestedAt ?? "", allow: () => true }, () => mark);
+    if (!r.won) {
+      const fresh = await ArticleJobRepository.findById(jobId);
+      if (fresh) plan = decideWriterPlan(fresh.metadata, nowFn());
+      if (plan.mode === "wait") return { status: "skipped", reason: plan.reason };
+      if (plan.mode === "claude") plan = { mode: "claude", source: plan.source };
+    }
   }
 
   const startedAt = Date.now();

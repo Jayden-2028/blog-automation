@@ -16,8 +16,9 @@ import { attemptG2Draft } from "./attemptG2Draft.js";
 import { buildG2Draft, buildG2DraftText, buildG2MetaPrompt, insertImageMarkers, parseG2Meta } from "./buildG2Draft.js";
 import type { G2Meta } from "./buildG2Draft.js";
 import { decideWriterPlan } from "./decideWriterPlan.js";
-import { claimGeminiWrite, expireGeminiWrites, pickDueGeminiWrite } from "./geminiWriteQueue.js";
-import { readGeminiWrite, writerSourceLabel } from "./geminiWriteTypes.js";
+import { claimGeminiWrite, expireGeminiWrites, pickDueGeminiWrite, timeoutGeminiWrite } from "./geminiWriteQueue.js";
+import { transitionGeminiWrite } from "./geminiWriteTransition.js";
+import { isGeminiWriteExpired, readGeminiWrite, writerSourceLabel } from "./geminiWriteTypes.js";
 import type { GeminiWrite } from "./geminiWriteTypes.js";
 import { bodyBlocks, normalizeGeminiBody, tableToBullets } from "./normalizeGeminiBody.js";
 import { geminiWriteIneligibility, routeWritingAfterResearch } from "./routeWritingAfterResearch.js";
@@ -38,22 +39,54 @@ function job(overrides: Partial<ArticleJobRow> = {}, metadata: Record<string, un
   };
 }
 
-/** 메모리 위의 job 한 건 - findJob/mergeMetadata를 흉내 낸다(병합은 최상위 키 단위, 운영과 같다). */
-function store(initial: ArticleJobRow) {
-  let current = initial;
-  const merges: Record<string, unknown>[] = [];
+/**
+ * 메모리 위의 job들 - findJob/mergeMetadata/casUpdate를 흉내 낸다. 쓰기마다 updated_at이 바뀌고,
+ * casUpdate는 운영 조건(updated_at·status 없음·requestedAt)을 그대로 본다. delayMs를 주면 읽기가 늦게 돌아와
+ * 두 호출이 같은 스냅숏을 읽는 경합을 만든다.
+ */
+function db(initial: ArticleJobRow[], delayMs = 0) {
+  const rows = new Map(initial.map((r) => [r.id, r]));
+  const merges: [string, Record<string, unknown>][] = [];
+  let tick = 0;
+  const bump = () => new Date(Date.UTC(2026, 11, 10, 0, 0, 0, ++tick)).toISOString();
+  const wait = () => (delayMs ? new Promise((r) => setTimeout(r, delayMs)) : Promise.resolve());
   return {
-    get: () => current,
+    rows,
     merges,
-    findJob: async () => current,
-    mergeMetadata: async (_id: string, patch: Record<string, unknown>) => {
-      merges.push(patch);
-      current = { ...current, metadata: { ...(current.metadata as Record<string, unknown>), ...patch } };
-      return current;
+    findJob: async (id: string) => {
+      const row = rows.get(id) ?? null;
+      await wait();
+      return row;
     },
-    set: (metadata: Record<string, unknown>) => {
-      current = { ...current, metadata: { ...(current.metadata as Record<string, unknown>), ...metadata } };
+    mergeMetadata: async (id: string, patch: Record<string, unknown>) => {
+      const cur = rows.get(id)!;
+      merges.push([id, patch]);
+      const next = { ...cur, metadata: { ...(cur.metadata as Record<string, unknown>), ...patch }, updated_at: bump() };
+      rows.set(id, next);
+      return next;
     },
+    casUpdate: async (id: string, expected: { updatedAt: string; requestedAt: string }, nextMetadata: Record<string, unknown>) => {
+      const cur = rows.get(id);
+      const gw = readGeminiWrite(cur?.metadata);
+      if (!cur || cur.updated_at !== expected.updatedAt || gw?.status || gw?.requestedAt !== expected.requestedAt) return false;
+      merges.push([id, { geminiWrite: nextMetadata.geminiWrite }]);
+      rows.set(id, { ...cur, metadata: nextMetadata, updated_at: bump() });
+      return true;
+    },
+  };
+}
+
+/** job 한 건짜리 db. */
+function store(initial: ArticleJobRow) {
+  const d = db([initial]);
+  return {
+    get: () => d.rows.get(initial.id)!,
+    get merges() {
+      return d.merges.map((m) => m[1]);
+    },
+    findJob: async () => d.rows.get(initial.id)!,
+    mergeMetadata: d.mergeMetadata,
+    casUpdate: d.casUpdate,
   };
 }
 
@@ -290,7 +323,7 @@ async function main(): Promise<void> {
     const common = { runAgyImpl: agy as never, loadExamples: async () => ({ examples: [], missing: [], excludedSamePerson: [] }), triggerWrite: async (id: string) => (triggered.push(id), "queued" as const), notify: async (_j: ArticleJobRow, t: string) => void notes.push(t), model: "gemini-test", extraArgs: [] };
 
     const s1 = store(base());
-    const r1 = await runGeminiWrite(JOB_ID, { claimId: "c1" }, { ...common, findJob: s1.findJob, mergeMetadata: s1.mergeMetadata, review: async (i) => ({ body: i.body, review: okReview() }) });
+    const r1 = await runGeminiWrite(JOB_ID, { claimId: "c1" }, { ...common, findJob: s1.findJob, casUpdate: s1.casUpdate, review: async (i) => ({ body: i.body, review: okReview() }) });
     const gw1 = readGeminiWrite(s1.get().metadata)!;
     assert(r1.status === "done" && gw1.status === "done" && gw1.body?.startsWith("가짜 문장이다.") && gw1.title === "제미나이 제목" && gw1.reviewAttempts === 1, "성공: done + 검수 뒤 본문");
     assert(prompts[1].includes(lengthInstruction(4500)) && !prompts[0].includes("분량은"), "집필 프롬프트에만 분량 한 줄(엔터 4,500자)");
@@ -299,20 +332,20 @@ async function main(): Promise<void> {
     prompts.length = 0;
     let reviews = 0;
     const s2 = store(base());
-    const r2 = await runGeminiWrite(JOB_ID, { claimId: "c1" }, { ...common, findJob: s2.findJob, mergeMetadata: s2.mergeMetadata, review: async (i) => (++reviews === 1 ? { body: i.body, review: badReview() } : { body: i.body, review: okReview() }) });
+    const r2 = await runGeminiWrite(JOB_ID, { claimId: "c1" }, { ...common, findJob: s2.findJob, casUpdate: s2.casUpdate, review: async (i) => (++reviews === 1 ? { body: i.body, review: badReview() } : { body: i.body, review: okReview() }) });
     assert(r2.status === "done" && reviews === 2 && readGeminiWrite(s2.get().metadata)?.reviewAttempts === 2, "검수 1회 실패 -> 재시도 성공");
 
     prompts.length = 0;
     reviews = 0;
     const s3 = store(base());
-    const r3 = await runGeminiWrite(JOB_ID, { claimId: "c1" }, { ...common, findJob: s3.findJob, mergeMetadata: s3.mergeMetadata, review: async (i) => (++reviews, { body: i.body, review: okReview(0) }) });
+    const r3 = await runGeminiWrite(JOB_ID, { claimId: "c1" }, { ...common, findJob: s3.findJob, casUpdate: s3.casUpdate, review: async (i) => (++reviews, { body: i.body, review: okReview(0) }) });
     const gw3 = readGeminiWrite(s3.get().metadata)!;
     assert(r3.status === "failed" && gw3.failure === "review" && reviews === 2 && gw3.error?.includes("판정이 0건") && (triggered.length as number) === 3, "검수 판정 0건이 두 번 = review 실패, 그래도 job-write는 깨운다(Claude로)");
     assert(reviewFailureReason(badReview()) === "근거 URL 없음" && reviewFailureReason(okReview()) === null, "검수 실패 판정");
     assert((notes.length as number) === 1 && notes[0].includes("Claude로 넘깁니다"), "실패 알림");
 
     const s4 = store(base());
-    const r4 = await runGeminiWrite(JOB_ID, { claimId: "c1" }, { ...common, findJob: s4.findJob, mergeMetadata: s4.mergeMetadata, runAgyImpl: (async () => ({ ok: false, error: "authentication required", authRequired: true, durationMs: 1 })) as never, review: async () => { throw new Error("agy가 실패하면 검수하지 않는다"); } });
+    const r4 = await runGeminiWrite(JOB_ID, { claimId: "c1" }, { ...common, findJob: s4.findJob, casUpdate: s4.casUpdate, runAgyImpl: (async () => ({ ok: false, error: "authentication required", authRequired: true, durationMs: 1 })) as never, review: async () => { throw new Error("agy가 실패하면 검수하지 않는다"); } });
     assert(r4.status === "failed" && readGeminiWrite(s4.get().metadata)?.failure === "agy" && (triggered.length as number) === 4, "agy 실패 = failed(agy) + job-write");
 
     // 늦은 결과: 쓰는 동안 시한 감시가 timeout으로 닫았다
@@ -322,18 +355,18 @@ async function main(): Promise<void> {
     const r5 = await runGeminiWrite(JOB_ID, { claimId: "c1" }, {
       ...common,
       findJob: async () => (++reads === 2 ? { ...s5.get(), metadata: { ...(s5.get().metadata as object), geminiWrite: { ...readGeminiWrite(s5.get().metadata), status: "timeout", finishedAt: "x" } } } : s5.get()),
-      mergeMetadata: s5.mergeMetadata,
+      casUpdate: s5.casUpdate,
       review: async (i) => ({ body: i.body, review: okReview() }),
     });
     assert(r5.status === "discarded" && s5.merges.length === 0 && (triggered.length as number) === 4, "시한 초과로 닫힌 요청의 늦은 결과는 버리고 job-write도 깨우지 않는다");
     prompts.length = 0;
     const s6 = store(base());
-    const r6 = await runGeminiWrite(JOB_ID, { claimId: "other" }, { ...common, findJob: s6.findJob, mergeMetadata: s6.mergeMetadata, review: async (i) => ({ body: i.body, review: okReview() }) });
+    const r6 = await runGeminiWrite(JOB_ID, { claimId: "other" }, { ...common, findJob: s6.findJob, casUpdate: s6.casUpdate, review: async (i) => ({ body: i.body, review: okReview() }) });
     assert(r6.status === "discarded" && s6.merges.length === 0, "다른 폴러가 집은 요청이면 버린다");
 
     prompts.length = 0;
     const s7 = store(job({ category: "person", status: "writing" }, { researchFileContent: RESEARCH, geminiWrite: { requestedAt } }));
-    const r7 = await runGeminiWrite(JOB_ID, {}, { ...common, findJob: s7.findJob, mergeMetadata: s7.mergeMetadata, review: async (i) => ({ body: i.body, review: okReview() }) });
+    const r7 = await runGeminiWrite(JOB_ID, {}, { ...common, findJob: s7.findJob, casUpdate: s7.casUpdate, review: async (i) => ({ body: i.body, review: okReview() }) });
     const gw7 = readGeminiWrite(s7.get().metadata)!;
     assert(r7.status === "done" && gw7.targetChars === 6700 && gw7.lengthWarning?.includes("6700") && prompts[1].includes(lengthInstruction(6700)), "인물 6,700자 목표, 짧으면 경고만 남기고 자르지 않는다");
     const s8 = store(job({}, { researchFileContent: RESEARCH, geminiWrite: { requestedAt, status: "timeout" } }));
@@ -349,32 +382,65 @@ async function main(): Promise<void> {
     assert(pickDueGeminiWrite([], now) === null, "없음");
 
     const s = store(job({}, { geminiWrite: { requestedAt: at(5) } }));
-    const won = await claimGeminiWrite(JOB_ID, { findJob: s.findJob, mergeMetadata: s.mergeMetadata, now: () => now, newClaimId: () => "c9" });
+    const won = await claimGeminiWrite(JOB_ID, { findJob: s.findJob, casUpdate: s.casUpdate, now: () => now, newClaimId: () => "c9" });
     assert(won === "c9" && readGeminiWrite(s.get().metadata)?.startedAt === now.toISOString(), "claim");
-    assert((await claimGeminiWrite(JOB_ID, { findJob: s.findJob, mergeMetadata: s.mergeMetadata, now: () => now })) === null, "이미 집은 것은 다시 못 집는다");
+    assert((await claimGeminiWrite(JOB_ID, { findJob: s.findJob, casUpdate: s.casUpdate, now: () => now })) === null, "이미 집은 것은 다시 못 집는다");
 
-    // 시한 감시: 하나는 넘김, 하나는 재조회하니 맥이 이미 끝냈다
-    const jobs: Record<string, ArticleJobRow> = {
-      late: job({ id: "late" }, { geminiWrite: { requestedAt: at(80), startedAt: at(79) } }),
-      raced: job({ id: "raced" }, { geminiWrite: { requestedAt: at(90), status: "done", body: "b" } }),
-      fresh: job({ id: "fresh" }, { geminiWrite: { requestedAt: at(10) } }),
-    };
-    const merges: [string, Record<string, unknown>][] = [];
+    // 시한 감시: 하나는 넘김, 하나는 맥이 이미 끝냈다, 하나는 시한 전
+    const d = db([
+      job({ id: "late" }, { geminiWrite: { requestedAt: at(80), startedAt: at(79) } }),
+      job({ id: "raced" }, { geminiWrite: { requestedAt: at(90), status: "done", body: "b" } }),
+      job({ id: "fresh" }, { geminiWrite: { requestedAt: at(10) } }),
+    ]);
     const triggered: string[] = [];
     const deps = {
       loadRows: async () => [{ id: "late", requestedAt: at(80) }, { id: "raced", requestedAt: at(90) }, { id: "fresh", requestedAt: at(10) }],
-      findJob: async (id: string) => jobs[id],
-      mergeMetadata: async (id: string, patch: Record<string, unknown>) => void merges.push([id, patch]),
+      findJob: d.findJob,
+      casUpdate: d.casUpdate,
       triggerWrite: async (id: string) => void triggered.push(id),
       now: () => now,
     };
-    const r = await expireGeminiWrites({ ...deps, canTrigger: () => true });
-    assert(r.expired.join() === "late" && triggered.join() === "late" && (merges.length as number) === 1 && (merges[0][1].geminiWrite as GeminiWrite).status === "timeout", "넘긴 것만 timeout + job-write, 맥이 끝낸 것은 건드리지 않는다");
     const noToken = await expireGeminiWrites({ ...deps, canTrigger: () => false });
-    assert(noToken.skipped === "no_token" && (merges.length as number) === 1 && (triggered.length as number) === 1, "job-write를 못 깨우는 곳(토큰 없음)에서는 닫지도 않는다");
+    assert(noToken.skipped === "no_token" && d.merges.length === 0 && triggered.length === 0, "job-write를 못 깨우는 곳(토큰 없음)에서는 닫지도 않는다");
+    const r = await expireGeminiWrites({ ...deps, canTrigger: () => true });
+    assert(r.expired.join() === "late" && triggered.join() === "late" && (d.merges.length as number) === 1 && (d.merges[0][1].geminiWrite as GeminiWrite).status === "timeout", "넘긴 것만 timeout + job-write, 맥이 끝낸 것은 건드리지 않는다");
+    const again = await expireGeminiWrites({ ...deps, canTrigger: () => true });
+    assert(again.expired.length === 0 && (triggered.length as number) === 1, "이미 닫은 것은 다시 깨우지 않는다");
     const broken = await expireGeminiWrites({ ...deps, canTrigger: () => true, loadRows: async () => { throw new Error("db"); } });
     assert(broken.errors.length === 1, "감시는 던지지 않는다");
-    console.log("✅ 대기열(가장 오래된 1건·claim)·75분 시한 감시(경합·토큰 없음)");
+
+    // 경합: 세 감시(맥 폴러·watchdog·telegram-update)가 같은 스냅숏을 읽고 동시에 닫으려 한다 -> 깨우기는 한 번
+    const race = db([job({ id: "late" }, { geminiWrite: { requestedAt: at(80) } })], 5);
+    const fired: string[] = [];
+    const raceDeps = { loadRows: async () => [{ id: "late", requestedAt: at(80) }], findJob: race.findJob, casUpdate: race.casUpdate, triggerWrite: async (id: string) => void fired.push(id), now: () => now, canTrigger: () => true };
+    const results = await Promise.all([expireGeminiWrites(raceDeps), expireGeminiWrites(raceDeps), expireGeminiWrites(raceDeps)]);
+    assert(fired.length === 1 && results.filter((x) => x.expired.length === 1).length === 1 && race.merges.length === 1, `동시 만료 3건 -> job-write 큐 등록 1회(실제 ${fired.length})`);
+
+    // 경합: 맥의 늦은 저장(done)과 시한 감시(timeout)가 같은 스냅숏을 읽었다 -> 한쪽만 이기고 진 쪽은 아무것도 안 쓴다
+    const both = db([job({ id: "j" }, { geminiWrite: { requestedAt: at(80), startedAt: at(79), claimId: "c1" } })], 5);
+    const [save, close] = await Promise.all([
+      transitionGeminiWrite("j", { requestedAt: at(80), claimId: "c1" }, (gw) => ({ ...gw, status: "done", body: "b", finishedAt: now.toISOString() }), { findJob: both.findJob, casUpdate: both.casUpdate }),
+      transitionGeminiWrite("j", { requestedAt: at(80), allow: (gw) => isGeminiWriteExpired(gw, now, GEMINI_WRITE_DEADLINE_MS) }, (gw) => timeoutGeminiWrite(gw, now), { findJob: both.findJob, casUpdate: both.casUpdate }),
+    ]);
+    assert(Number(save.won) + Number(close.won) === 1 && both.merges.length === 1, "저장과 만료 중 하나만 이긴다");
+    const loser = save.won ? close : save;
+    assert(!loser.won && loser.reason === "closed", "진 쪽은 다시 읽고 '이미 닫힘'으로 물러난다");
+    // 다른 키 쓰기가 끼면(updated_at 바뀜) 덮지 않고 다시 읽어 이긴다
+    const other = db([job({ id: "k" }, { geminiWrite: { requestedAt: at(80) }, lastError: null })]);
+    let interfered = false;
+    const wonK = await transitionGeminiWrite("k", { requestedAt: at(80) }, (gw) => timeoutGeminiWrite(gw, now), {
+      findJob: other.findJob,
+      casUpdate: async (id, e, m) => {
+        if (!interfered) {
+          interfered = true;
+          await other.mergeMetadata(id, { lastError: "다른 러너" });
+        }
+        return other.casUpdate(id, e, m);
+      },
+    });
+    const kMeta = other.rows.get("k")!.metadata as Record<string, unknown>;
+    assert(wonK.won && kMeta.lastError === "다른 러너" && readGeminiWrite(kMeta)?.status === "timeout", "그사이 다른 키 쓰기를 덮지 않는다");
+    console.log("✅ 대기열(가장 오래된 1건·claim)·75분 시한 감시(토큰 없음)·조건부 전이(동시 만료 1회 발화·저장 대 만료·다른 키 보존)");
   }
 
   // ── 10) 맥 폴러 우선순위: geminiWrite > writerTrial > 그림자 ──

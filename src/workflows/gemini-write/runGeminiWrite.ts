@@ -2,8 +2,8 @@
 //   buildG2SupplementPrompt(보강 검색) → buildTrialWritePrompt(+분량 한 줄) → Codex 사실 검수(실패하면 1회 재시도).
 // 결과는 job.metadata.geminiWrite에 남기고, 성공·실패 모두 job-write를 깨운다(실패면 job-write가 Claude로 넘긴다).
 //
-// 늦은 결과는 버린다: 저장 직전에 geminiWrite를 다시 읽어 status가 이미 있거나(시한 초과로 Claude에 넘어감)
-// claimId가 내 것이 아니면 쓰지 않고 job-write도 깨우지 않는다.
+// 늦은 결과는 버린다: 저장이 조건부 갱신이라(geminiWriteTransition.ts) 이미 닫혔거나(시한 초과로 Claude에 넘어감)
+// claimId가 내 것이 아니면 지고, 쓰지도 job-write를 깨우지도 않는다.
 // 던지지 않는다(폴러가 다음 주기를 계속 돈다).
 
 import { GEMINI_WRITE_TARGET_CHARS, lengthWarning } from "../../config/entWriter.js";
@@ -19,6 +19,8 @@ import type { ReviewDeps } from "../writer-trial/factReview.js";
 import { loadTrialExamples } from "../writer-trial/writerTrialExamples.js";
 import { buildG2SupplementPrompt, buildTrialWritePrompt } from "../writer-trial/writerTrialPrompts.js";
 import type { FactReview } from "../writer-trial/writerTrialTypes.js";
+import { transitionGeminiWrite } from "./geminiWriteTransition.js";
+import type { CasUpdate } from "./geminiWriteTransition.js";
 import { readGeminiWrite } from "./geminiWriteTypes.js";
 import type { GeminiWrite, GeminiWriteFailure } from "./geminiWriteTypes.js";
 
@@ -26,7 +28,8 @@ const NOTES_LIMIT = 30_000;
 
 export type GeminiWriteDeps = {
   findJob?: (jobId: string) => Promise<ArticleJobRow | null>;
-  mergeMetadata?: (jobId: string, patch: Record<string, unknown>) => Promise<unknown>;
+  /** 결과 저장(조건부 갱신). 기본은 updated_at 낙관적 잠금(geminiWriteTransition.ts). */
+  casUpdate?: CasUpdate;
   runAgyImpl?: typeof runAgy;
   review?: typeof reviewManuscript;
   reviewDeps?: ReviewDeps;
@@ -63,7 +66,6 @@ function esc(value: string): string {
 export async function runGeminiWrite(jobId: string, options: { claimId?: string } = {}, deps: GeminiWriteDeps = {}): Promise<GeminiWriteRunResult> {
   const now = deps.now ?? (() => new Date());
   const findJob = deps.findJob ?? ((id: string) => ArticleJobRepository.findById(id));
-  const merge = deps.mergeMetadata ?? ((id: string, patch: Record<string, unknown>) => ArticleJobRepository.mergeMetadata(id, patch));
   const agy = deps.runAgyImpl ?? runAgy;
   const review = deps.review ?? reviewManuscript;
   const model = deps.model ?? geminiPersonModel();
@@ -169,22 +171,24 @@ export async function runGeminiWrite(jobId: string, options: { claimId?: string 
     }
   }
 
-  // 저장 직전에 다시 읽는다 - 그사이 시한 감시가 timeout으로 닫았으면(Claude로 넘어갔으면) 이 결과는 버린다.
-  let fresh: GeminiWrite | null;
+  // 저장은 조건부 갱신이다 - 아직 닫히지 않았고 요청·claim이 그대로일 때만 쓴다. 그사이 시한 감시(맥·watchdog·
+  // telegram-update·job-write 어느 쪽이든)가 timeout으로 닫았으면 이 결과는 지고 버려진다. 이긴 경우에만 job-write를 깨운다.
+  let saved;
   try {
-    fresh = readGeminiWrite((await findJob(jobId))?.metadata);
+    saved = await transitionGeminiWrite(
+      jobId,
+      { requestedAt: request.requestedAt, ...(options.claimId ? { claimId: options.claimId } : {}) },
+      (fresh) => ({ ...fresh, ...result! }),
+      { findJob, casUpdate: deps.casUpdate }
+    );
   } catch (error) {
-    return { status: "discarded", reason: `저장 직전 재조회 실패: ${error instanceof Error ? error.message : String(error)}` };
+    return { status: "discarded", reason: `저장 실패: ${error instanceof Error ? error.message : String(error)}` };
   }
-  if (!fresh?.requestedAt || fresh.status || fresh.finishedAt) {
-    console.warn(`⚠️ [gemini-write] 늦은 결과를 버립니다(이미 status=${fresh?.status ?? "없음"}): ${jobId}`);
-    return { status: "discarded", reason: `이미 닫힌 요청(status=${fresh?.status ?? "없음"})` };
+  if (!saved.won) {
+    if (saved.reason === "closed") console.warn(`⚠️ [gemini-write] 늦은 결과를 버립니다(이미 status=${saved.current?.status ?? "없음"}): ${jobId}`);
+    return { status: "discarded", reason: saved.reason === "closed" ? `이미 닫힌 요청(status=${saved.current?.status ?? "없음"})` : `저장 조건 불일치(${saved.reason})` };
   }
-  if (fresh.requestedAt !== request.requestedAt || (options.claimId && fresh.claimId !== options.claimId)) {
-    return { status: "discarded", reason: "요청이 바뀌었거나 다른 폴러가 집었다" };
-  }
-  const final: GeminiWrite = { ...fresh, ...result! };
-  await merge(jobId, { geminiWrite: final });
+  const final: GeminiWrite = saved.geminiWrite;
 
   const trigger = await (deps.triggerWrite ?? defaultTriggerWrite)(jobId).catch((error: unknown) => {
     console.error(`❌ [gemini-write] job-write 발화 실패: ${error instanceof Error ? error.message : String(error)}`);

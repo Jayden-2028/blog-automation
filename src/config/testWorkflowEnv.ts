@@ -257,15 +257,24 @@ const read = (file: string): string => readFileSync(join(WORKFLOWS, file), "utf-
   for (const file of ["job-research.yml", "telegram-update.yml"]) {
     assert(/ENT_WRITER:\s*\$\{\{\s*vars\.ENT_WRITER\s*\}\}/.test(read(file)), `${file}가 ENT_WRITER를 넘기지 않는다 - 스위치를 켜도 러너에서는 항상 claude다`);
   }
-  const yml = read("watchdog.yml");
-  assert(/permissions:[\s\S]*?actions:\s*write/.test(yml), "watchdog.yml에 actions: write가 없다 - 시한 넘긴 job의 job-write를 깨우지 못한다");
-  const start = yml.search(/^\s*- name: Gemini write deadline \(backstop\)\s*$/m);
-  assert(start > 0, "watchdog.yml에 제미나이 집필 시한 감시 단계가 없다");
-  const next = yml.indexOf("\n      - name:", start + 1);
-  const step = yml.slice(start, next === -1 ? undefined : next);
-  assert(/GITHUB_TOKEN:/.test(step) && /gemini-write:expire/.test(step), "시한 감시 단계에 토큰 또는 명령이 없다 - 토큰이 없으면 닫지도 않고 넘어간다");
-  assert(/continue-on-error:\s*true/.test(step) && /!cancelled\(\)/.test(step), "시한 감시 단계가 하드 실패이거나 앞 단계 실패 때 돌지 않는다");
-  console.log("✅ writer 3단계: ENT_WRITER가 두 워크플로에 넘어가고, watchdog이 시한 감시 그물(토큰·actions: write·continue-on-error)을 갖는다");
+  // watchdog(하루 1회 그물)과 telegram-update(기회 호출 - 사용자가 쓰는 시간대에 가장 자주 돈다). 둘 다 fail-open이다.
+  for (const [file, name] of [["watchdog.yml", "Gemini write deadline (backstop)"], ["telegram-update.yml", "Gemini write deadline (opportunistic)"]] as const) {
+    const yml = read(file);
+    assert(/permissions:[\s\S]*?actions:\s*write/.test(yml), `${file}에 actions: write가 없다 - 시한 넘긴 job의 job-write를 깨우지 못한다`);
+    const escaped = name.replace(/[()]/g, "\\$&");
+    const start = yml.search(new RegExp(`^\\s*- name: ${escaped}\\s*$`, "m"));
+    assert(start > 0, `${file}에 제미나이 집필 시한 감시 단계가 없다`);
+    const next = yml.indexOf("\n      - name:", start + 1);
+    const step = yml.slice(start, next === -1 ? undefined : next);
+    assert(/GITHUB_TOKEN:/.test(step) && /gemini-write:expire/.test(step), `${file} 시한 감시 단계에 토큰 또는 명령이 없다 - 토큰이 없으면 닫지도 않고 넘어간다`);
+    assert(/continue-on-error:\s*true/.test(step) && /!cancelled\(\)/.test(step), `${file} 시한 감시 단계가 하드 실패이거나 앞 단계 실패 때 돌지 않는다`);
+    if (file === "telegram-update.yml") {
+      const t = /timeout-minutes:\s*(\d+)/.exec(step);
+      assert(t !== null && Number(t[1]) <= 2, "telegram-update의 시한 감시에 짧은 자체 시한(2분 이하)이 없다 - 느려지면 텔레그램 run을 붙잡는다");
+      assert(start > yml.search(/^\s*- name: Run job:telegram-update\s*$/m), "telegram-update의 시한 감시가 텔레그램 처리보다 앞이다 - 처리를 늦춘다");
+    }
+  }
+  console.log("✅ writer 3단계: ENT_WRITER가 두 워크플로에 넘어가고, watchdog(그물)·telegram-update(기회 호출, 처리 뒤·2분)가 fail-open 시한 감시를 갖는다");
 }
 
 console.log("\n✅ testWorkflowEnv 전체 통과");

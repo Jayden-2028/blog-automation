@@ -118,3 +118,17 @@ jobs:
           # 미설정이면 코드 기본값(20)을 쓴다. 조절은 vars에서 - 코드 수정·배포가 필요 없다.
           BLOGGER_DAILY_LIMIT: ${{ vars.BLOGGER_DAILY_LIMIT }}
         run: npm run job:telegram-update
+
+      # writer 3단계(2026-12, 팀장 보강 1): 제미나이 집필 75분 시한 감시의 **기회 호출**. 사용자가 봇·뷰어를 쓰는 시간대에
+      # 가장 자주 도는 run이라, 맥미니가 죽었을 때 Claude 대체까지의 지연을 대부분 줄인다(주 감시는 맥 폴러, 그물은 watchdog).
+      # 텔레그램 처리 **뒤에** 두고 fail-open이다 - 실패하거나 느려도(2분) 위 처리 결과를 바꾸지 않는다.
+      # 여러 곳이 동시에 닫아도 조건부 갱신이라 job-write 큐 등록은 한 번뿐이다(geminiWriteTransition.ts).
+      - name: Gemini write deadline (opportunistic)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npm run gemini-write:expire
