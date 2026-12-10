@@ -419,7 +419,11 @@ async function main(): Promise<void> {
     const hf = harness({ start: kst("17:20"), codexResults: [fail, fail] });
     const rf = await runEntCodexTopics(hf.deps, { dryRun: true });
     assert(rf.status === "generation_failed" && hf.state.failures.length === 0, "dry-run 실패는 알림 없음");
-    console.log("✅ --dry-run(DB·텔레그램 접근 없음)");
+    // 19:30 마감이 지난 밤에도 손으로 돌린 미리보기는 Codex를 실제로 시도한다(12/10 실측: 자정에 시도 0회로 실패)
+    const night = harness({ start: kst("23:58") });
+    const rn = await runEntCodexTopics({ ...night.deps, listRecentRuns: async () => [] }, { dryRun: true });
+    assert(rn.status === "dry_run" && night.state.codexCalls.length === 1, "마감 지난 밤의 dry-run도 Codex를 돌린다");
+    console.log("✅ --dry-run(DB·텔레그램 접근 없음, 마감 시각과 무관)");
   }
 
   // 16) 알림 조립 - Claude 요약 없음, 헤더 구분, Go/Pass 콜백
