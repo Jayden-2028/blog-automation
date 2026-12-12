@@ -814,10 +814,23 @@ export function renderManuscriptPage(
       return out.replace(/\\s+/g, "-").replace(/-{2,}/g, "-").replace(/^[.-]+/, "").replace(/[.-]+$/, "");
     }
 
-    /** 어느 원고의 묶음인지 파일명만 봐도 알아야 한다 - 날짜 + 제목. */
+    /**
+     * ZIP 파일명 = 날짜 + 짧은 영어 키워드(slug 앞 네 단어, 40자 이내).
+     * 2026-12-13: 제미나이 제목(80자 안팎, 따옴표·물결·쉼표 섞임)을 그대로 넣었더니 크롬이 같은
+     * ZIP을 받아 놓고 버렸다 - 같은 바이트를 영어 이름으로 주면 저장됐다(실측). 그래서 제목을 빼고
+     * 영어 slug만 쓴다. 안에 든 이미지 파일명(번호-설명)은 보관함과 같아야 하므로 그대로 둔다.
+     */
     function zipFileNameFor(topic) {
-      var stem = safeName(topic.title || topic.keyword).slice(0, 60).replace(/[.-]+$/, "");
-      return topic.date + "-" + (stem || "원고") + "-이미지.zip";
+      var words = String(topic.slug || "").toLowerCase().split("-").filter(function (w) {
+        return w && /^[a-z0-9]+$/.test(w);
+      });
+      var stem = "";
+      for (var i = 0; i < words.length && i < 4; i += 1) {
+        var next = stem ? stem + "-" + words[i] : words[i];
+        if (next.length > 40) break;
+        stem = next;
+      }
+      return topic.date + "-" + (stem || "images") + ".zip";
     }
 
     function extOf(url) {
