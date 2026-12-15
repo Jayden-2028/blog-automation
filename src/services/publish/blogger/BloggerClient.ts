@@ -346,7 +346,7 @@ export class BloggerClient {
 
   /** 글 하나(본문 포함). 갱신 뒤 저장된 본문을 다시 읽어 확인하는 데 쓴다. */
   async getPostContent(postId: string): Promise<{ ok: true; content: string } | { ok: false; error: string }> {
-    const res = await this.authed("GET", `/posts/${postId}`, { fetchBody: "true", fetchImages: "false" });
+    const res = await this.authed("GET", `/posts/${postId}`, { fetchBody: "true", fetchImages: "false", view: "ADMIN" });
     if (!res.ok) return res;
     return { ok: true, content: String(res.json.content ?? "") };
   }
