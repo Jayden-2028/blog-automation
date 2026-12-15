@@ -21,4 +21,4 @@ export function isKoreaplainGeminiWritingEnabled(env: NodeJS.ProcessEnv = proces
 }
 
 export const GEMINI_WRITING_MODEL =
-  process.env.GEMINI_WRITING_MODEL?.trim() || "gemini-2.5-flash";
+  process.env.GEMINI_WRITING_MODEL?.trim() || "gemini-3.6-flash";
