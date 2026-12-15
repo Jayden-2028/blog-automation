@@ -111,6 +111,7 @@ jobs:
           # 단계 통합(PIPELINE-MERGE-2026-10.md §2): 미설정·빈 값이면 켜짐(초안 승인 생략). 옛 2단계 흐름으로 되돌리려면
           # repo variable PIPELINE_SKIP_DRAFT_REVIEW=false. 켜져 있으면 write 직후 job-publish-prepare를 발화한다(actions: write).
           PIPELINE_SKIP_DRAFT_REVIEW: ${{ vars.PIPELINE_SKIP_DRAFT_REVIEW }}
+          KOREAPLAIN_AUTO_PUBLISH: ${{ vars.KOREAPLAIN_AUTO_PUBLISH }}
           GITHUB_TOKEN: ${{ github.token }}
         run: npm run job:write -- "${{ inputs.job_id }}"
 

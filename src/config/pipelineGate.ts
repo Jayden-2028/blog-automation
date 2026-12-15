@@ -16,6 +16,15 @@ import type { ArticleJobRow } from "../types/database.js";
 import { KOREAPLAIN_TRACK } from "./koreaplainTrack.js";
 
 export const PIPELINE_SKIP_DRAFT_REVIEW_ENV = "PIPELINE_SKIP_DRAFT_REVIEW";
+export const KOREAPLAIN_AUTO_PUBLISH_ENV = "KOREAPLAIN_AUTO_PUBLISH";
+
+/**
+ * Korea Plain(kscene) 완전 자동 발행 스위치(2026-12-15).
+ * "true"일 때만 한글 초안 승인(✅)과 Blogger 발행 버튼(🔵)을 생략하고 끝까지 자동 발행한다.
+ */
+export function isKoreaplainAutoPublishEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env[KOREAPLAIN_AUTO_PUBLISH_ENV] ?? "").trim().toLowerCase() === "true";
+}
 
 const OFF_VALUES = new Set(["false", "0", "off", "no"]);
 

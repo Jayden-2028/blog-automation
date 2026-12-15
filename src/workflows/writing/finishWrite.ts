@@ -7,7 +7,10 @@
 
 import { escapeTelegramHtml } from "../../notifications/TelegramNotifier.js";
 import { notifierForJob } from "../../notifications/notifierForJob.js";
-import { shouldSkipDraftReview } from "../../config/pipelineGate.js";
+import { shouldSkipDraftReview, isKoreaplainAutoPublishEnabled } from "../../config/pipelineGate.js";
+import { KOREAPLAIN_TRACK } from "../../config/koreaplainTrack.js";
+import { trackOfJob } from "../../notifications/telegramTracks.js";
+import { dispatchGithubWorkflow } from "../../services/github/dispatchWorkflow.js";
 import { ArticleJobRepository } from "../../repositories/ArticleJobRepository.js";
 import { autoApproveDraft } from "./autoApproveDraft.js";
 import { notifyArticleReady } from "./notifyArticleReady.js";
@@ -90,6 +93,25 @@ export async function finishWrite(
     ).catch(() => {});
     await notifyDraft(result);
     return { path: "scope_held", exitCode: 0 };
+  }
+
+  // Korea Plain(kscene) 완전 자동 발행 모드: 한글 ✅ 승인을 생략하고 바로 job-translate.yml을 발화한다.
+  if (trackOfJob(result.job) === KOREAPLAIN_TRACK && isKoreaplainAutoPublishEnabled()) {
+    console.log("\n▶ [KOREAPLAIN_AUTO_PUBLISH] 한글 초안 자동 승인 → job-translate 발화...");
+    await ArticleJobRepository.mergeMetadata(result.job.id, { ksceneStage: "translating" });
+    try {
+      await dispatchGithubWorkflow({
+        workflowFile: "job-translate.yml",
+        inputs: { job_id: result.job.id, feedback: "" },
+      });
+      console.log("✅ job-translate.yml 발화 완료 (번역 → 이미지 → 자동 발행)");
+      return { path: "auto_approved", exitCode: 0 };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`⚠️ job-translate.yml 발화 실패: ${msg}`);
+      await notifyDraft(result);
+      return { path: "auto_approved_dispatch_failed", exitCode: 1 };
+    }
   }
 
   // 이미지가 붙은 원고는 prepare가 끝난 뒤 **통합 알림 한 번**(notifyManuscriptsReady)으로 온다.
