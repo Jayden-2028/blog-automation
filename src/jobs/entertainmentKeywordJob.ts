@@ -15,6 +15,7 @@
 // 설계서 §2.3 참고.
 import "dotenv/config";
 
+import { labelExistingLineHeader } from "../config/entCodexTopics.js";
 import { resolveEntDailyWindowConfig } from "../config/entertainmentDailyWindow.js";
 import { formatEntertainmentHeader, resolveKeywordRound } from "../config/keywordRound.js";
 import { notifyPipelineFailure } from "../notifications/notifyPipelineFailure.js";
@@ -59,7 +60,8 @@ const job: SchedulerJob = {
       entertainmentTopicConflict: true,
       entertainmentDailyWindow: dailyWindow,
       metadata: { kind: "entertainment", round: round.round },
-      notifyOptions: { headerTitle: formatEntertainmentHeader(round) },
+      // 헤더 앞에 "[기존 파이프라인]"만 붙인다(2026-12-10, Codex 라인과 병행 비교 - ENT-CODEX-TOPICS-2026-12.md). 그 밖의 알림 로직은 그대로다.
+      notifyOptions: { headerTitle: labelExistingLineHeader(formatEntertainmentHeader(round)) },
     });
 
     console.log("\n▶ stage log");

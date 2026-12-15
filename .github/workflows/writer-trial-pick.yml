@@ -1,0 +1,40 @@
+# writer 2단계 시험 "선택 기록" 1건을 job.metadata.writerTrial.pick에 적고 원고 페이지를 다시 배포한다(2026-12).
+# 발화: 뷰어 버튼 -> Pages Function(functions/api/trial-pick.ts, Access 토큰 검증) -> repository_dispatch(writer_trial_pick).
+# 쓰는 곳: article_jobs.metadata 한 키(writerTrial) 하나뿐이다. 본문·발행·이미지는 건드리지 않는다. LLM 호출 없음(비용 0).
+# concurrency를 걸지 않는다: client_payload로만 오는 요청이라 대기분이 취소되면 기록이 유실된다(manuscript-edit.yml과 같은 이유).
+# 같은 job의 두 번째 기록은 CLI가 거절한다(한 번만 기록).
+
+name: writer-trial-pick
+
+on:
+  repository_dispatch:
+    types: [writer_trial_pick]
+
+permissions:
+  contents: read
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Run writer-trial:apply-pick
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_PAGES_PROJECT_NAME: ${{ secrets.CLOUDFLARE_PAGES_PROJECT_NAME }}
+          SERPER_CREDITS_PURCHASED: ${{ vars.SERPER_CREDITS_PURCHASED }}
+          SERPER_CREDITS_PURCHASED_AT: ${{ vars.SERPER_CREDITS_PURCHASED_AT }}
+          WRITER_TRIAL_PICK_JSON: ${{ toJson(github.event.client_payload) }}
+        run: npm run writer-trial:apply-pick

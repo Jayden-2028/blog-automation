@@ -82,6 +82,9 @@ jobs:
           NAVER_CLIENT_ID: ${{ secrets.NAVER_CLIENT_ID }}
           NAVER_CLIENT_SECRET: ${{ secrets.NAVER_CLIENT_SECRET }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # writer 3단계(2026-12): 조사가 끝난 엔터·인물·변환기 job을 누가 쓸지. 미설정·빈 값 = claude(지금 그대로),
+          # gemini = 맥미니 G2 집필 대기열(job.metadata.geminiWrite)로 보내고 job-write는 맥이 끝난 뒤 깨어난다.
+          ENT_WRITER: ${{ vars.ENT_WRITER }}
           GITHUB_TOKEN: ${{ github.token }}
         run: npm run job:research -- "${{ inputs.job_id }}"
 

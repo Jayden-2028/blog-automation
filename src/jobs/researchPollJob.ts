@@ -29,7 +29,7 @@ import {
   listPendingLocalResearch,
   readLocalResearchRequest,
 } from "../workflows/research/localResearchQueue.js";
-import { triggerWritingForJob } from "../workflows/research/triggerWriting.js";
+import { routeWritingAfterResearch } from "../workflows/gemini-write/routeWritingAfterResearch.js";
 import { runResearchStage } from "../workflows/writing/runArticleJob.js";
 import { escapeTelegramHtml } from "../notifications/TelegramNotifier.js";
 import { notifierForJobId } from "../notifications/notifierForJob.js";
@@ -69,8 +69,9 @@ export async function pollLocalResearchOnce(deps: ResearchPollDeps = {}): Promis
     console.log(
       `✅ [research-poll] Codex 조사 완료: ${jobId} (${Math.round(result.durationMs / 1000)}초, 근거 ${result.sources.length}건, verdict ${result.verdict})`
     );
-    // 집필은 Claude 그대로다(클라우드). 토큰이 없으면 맥에서 돌며 warnLocalFallback이 알린다.
-    await (deps.triggerWriting ?? triggerWritingForJob)(jobId);
+    // 집필: 기본은 Claude(클라우드). ENT_WRITER=gemini면 대상 job은 맥미니 G2 대기열로 간다(writer 3단계).
+    // 토큰이 없으면 맥에서 돌며 warnLocalFallback이 알린다.
+    await (deps.triggerWriting ?? (async (id: string) => void (await routeWritingAfterResearch(id))))(jobId);
     return { picked: true, jobId, status: "success" };
   }
 

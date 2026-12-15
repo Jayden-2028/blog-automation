@@ -41,6 +41,15 @@ export type RunHeadlessCodexOptions = {
   search?: boolean;
   timeoutMs?: number;
   cwd?: string;
+  /** `-m`으로 넘길 모델. 없으면 codex 설정(~/.codex/config.toml)의 기본 모델. */
+  model?: string;
+  /** codex 실행 파일. 없으면 resolveCodexBinary()(CODEX_CLI_PATH → 알려진 경로). 호출처 하나만 다른 바이너리를 쓸 때 넘긴다. */
+  binary?: string;
+  /**
+   * 빈 임시 폴더에서 사용자 설정(~/.codex/config.toml - MCP 서버·브라우저 도구 등) 없이 돌린다.
+   * 저장소 폴더(.env 포함)가 읽기 범위에 들어가지 않고, 검색이 네이티브 web_search로만 간다(2026-12-01 사실 검수).
+   */
+  isolated?: boolean;
 };
 
 export type RunHeadlessCodexResult =
@@ -141,8 +150,11 @@ export async function runHeadlessCodex(options: RunHeadlessCodexOptions): Promis
   // 웹 검색은 `-c tools.web_search=true`로 켠다. `--search`는 대화형 `codex`의 플래그이고
   // `codex exec`는 받지 않는다(2026-09-16 실측: "unexpected argument '--search' found").
   const args = ["exec", "--ephemeral", "--sandbox", "read-only", "--output-schema", schemaPath];
+  if (options.model) args.push("-m", options.model);
   if (options.search) args.push("-c", "tools.web_search=true");
+  if (options.isolated) args.push("--skip-git-repo-check", "--ignore-user-config");
   args.push("-");
+  const cwd = options.cwd ?? (options.isolated ? schemaDir : undefined);
 
   try {
     return await new Promise<RunHeadlessCodexResult>((resolvePromise) => {
@@ -153,8 +165,8 @@ export async function runHeadlessCodex(options: RunHeadlessCodexOptions): Promis
         resolvePromise(result);
       };
 
-      const binary = resolveCodexBinary();
-      const child = spawn(binary, args, { cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"] });
+      const binary = options.binary || resolveCodexBinary();
+      const child = spawn(binary, args, { cwd, stdio: ["pipe", "pipe", "pipe"] });
 
       let stdout = "";
       let stderr = "";

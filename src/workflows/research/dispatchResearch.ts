@@ -18,6 +18,7 @@ import type { ResearchProvider } from "../../config/researchProvider.js";
 import { enqueueAndMaybeDispatch } from "../../services/github/pipelineQueue.js";
 import { requestLocalResearch } from "./localResearchQueue.js";
 import { dispatchGeminiPersonShadow } from "../gemini-person/dispatchGeminiPersonShadow.js";
+import { dispatchWriterTrial } from "../writer-trial/dispatchWriterTrial.js";
 
 export type ResearchRoute =
   /** GitHub Actions job-research.yml (claude·gemini). */
@@ -41,12 +42,15 @@ export type DispatchResearchDeps = {
    * PERSON_GEMINI_SHADOW). 자료조사 결과와 무관하게 독립으로 돈다 - 조사 경로가 무엇이든(claude/gemini/codex) 같다.
    */
   dispatchShadow?: (jobId: string) => Promise<unknown>;
+  /** writer 2단계 시험 표식(스위치 WRITER_TRIAL, 기본 꺼짐). 그림자와 마찬가지로 던지지 않는다. */
+  dispatchTrial?: (jobId: string) => Promise<unknown>;
 };
 
 export async function dispatchResearch(jobId: string, deps: DispatchResearchDeps = {}): Promise<DispatchResearchResult> {
   const result = await dispatchResearchRoute(jobId, deps);
   // 조사 발화가 끝난 **뒤에** 그림자를 쏜다 - 기존 흐름이 먼저고, 그림자는 절대 던지지 않는다(dispatchGeminiPersonShadow).
   await (deps.dispatchShadow ?? ((id: string) => dispatchGeminiPersonShadow(id)))(jobId).catch(() => {});
+  await (deps.dispatchTrial ?? ((id: string) => dispatchWriterTrial(id)))(jobId).catch(() => {});
   return result;
 }
 

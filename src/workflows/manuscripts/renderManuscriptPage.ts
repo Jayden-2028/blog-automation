@@ -26,6 +26,9 @@ import { topicTrack } from "./manuscriptManifest.js";
 import type { ManuscriptImage, ManuscriptManifest, ManuscriptTopicEntry, ViewerEditRecord, ImagePickRecord } from "./manuscriptManifest.js";
 import { toGeminiPageView } from "../gemini-person/geminiShadowView.js";
 import type { GeminiPageView } from "../gemini-person/geminiShadowView.js";
+import { toTrialPageView } from "../writer-trial/writerTrialView.js";
+import { writerSourceLabel } from "../gemini-write/geminiWriteTypes.js";
+import type { TrialPageView } from "../writer-trial/writerTrialView.js";
 import { DEFAULT_TRACK } from "../../notifications/telegramTracks.js";
 import { TISTORY_CONFIG } from "../../config/publishTargets.js";
 import type { Track } from "../../notifications/telegramTracks.js";
@@ -84,6 +87,8 @@ type PageTopic = {
   date: string;
   title: string;
   sourceTag: "instagram" | null;
+  /** 원고 출처 한 줄(writer 3단계). 옛 원고는 null. */
+  writerLabel: string | null;
   sourceUrl: string | null;
   searchDescription: string | null;
   slug: string | null;
@@ -105,6 +110,8 @@ type PageTopic = {
    * 비교용 읽기 전용 화면이다(workflows/gemini-person).
    */
   gemini: GeminiPageView | null;
+  /** writer 2단계 시험(2026-12). 있으면 "원고 1·2·3" 블라인드 탭 + 선택 기록 UI가 기존 화면을 대신한다. */
+  trial: TrialPageView | null;
   /** 근거 자료(scenepick, 2026-11-21). 본문 밖에만 보여준다 - 복사 대상이 아니다. 없으면 빈 배열. */
   sources: { title: string; url: string; publishedAt: string | null }[];
   // 네이버 배리에이션(manifest의 naver 필드)은 뷰어에 싣지 않는다 - 배리에이션 단계는 2026-09-30에
@@ -263,6 +270,7 @@ function safeJson(data: unknown): string {
 
 function toPageTopic(entry: ManuscriptTopicEntry): PageTopic {
   const m = entry.manuscript;
+  const trial = toTrialPageView(entry.jobId, m.writerTrial, { title: m.title, body: m.body, imagePrompts: m.imagePrompts });
   return {
     jobId: entry.jobId,
     keyword: entry.keyword,
@@ -271,6 +279,7 @@ function toPageTopic(entry: ManuscriptTopicEntry): PageTopic {
     date: entry.date,
     title: m.title,
     sourceTag: m.sourceTag ?? null,
+    writerLabel: writerSourceLabel(m.writerSource),
     sourceUrl: m.sourceUrl ?? null,
     searchDescription: m.searchDescription,
     slug: m.slug,
@@ -282,7 +291,9 @@ function toPageTopic(entry: ManuscriptTopicEntry): PageTopic {
     charCount: m.body.replace(/\s/g, "").length,
     viewerEdit: m.viewerEdit ?? null,
     imagePick: m.imagePick ?? null,
-    gemini: toGeminiPageView(m.geminiShadow),
+    // 시험 화면이 있으면 옛 "기존 | 제미나이" 탭은 접는다(같은 제미나이 원고가 두 군데 보이지 않게).
+    gemini: trial ? null : toGeminiPageView(m.geminiShadow),
+    trial,
     sources: (m.sources ?? [])
       .filter((source) => source && typeof source.url === "string" && /^https?:\/\//i.test(source.url))
       .map((source) => ({ title: String(source.title ?? ""), url: source.url, publishedAt: source.publishedAt ?? null })),
@@ -483,6 +494,18 @@ export function renderManuscriptPage(
   .src-list summary{cursor:pointer;color:var(--muted)}
   figure.cut .cap-note{font-size:12.5px;color:var(--muted);margin-top:6px;text-align:center}
   .shadow-notes{white-space:pre-wrap;font-size:12.5px;line-height:1.7}
+
+
+  /* writer 2단계 시험(2026-12) - 원고 1·2·3 블라인드 탭 + 선택 기록 */
+  .trial-badge{display:inline-block;font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 10px;background:var(--pen);color:#fff;margin-left:6px}
+  .trial-pick{border:1px solid var(--line);border-radius:10px;background:#fff;padding:14px 16px;margin:28px 0 8px}
+  .trial-pick h3{margin:0 0 10px;font-size:15px}
+  .trial-pick .row{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:6px 0;font-size:13.5px}
+  .trial-pick select,.trial-pick textarea{font:inherit;font-size:13.5px;border:1px solid var(--line);border-radius:6px;padding:4px 6px}
+  .trial-pick textarea{width:100%;min-height:54px;box-sizing:border-box}
+  .trial-rev{font-size:12.5px;line-height:1.7;margin:10px 0}
+  .trial-rev table{font-size:12.5px}
+  .trial-rev .warn{color:#8A5A00}
 
   h2.sec{font-size:15px;margin:34px 0 12px;letter-spacing:-.025em}
   table{border-collapse:collapse;width:100%;font-size:13px}
@@ -791,10 +814,23 @@ export function renderManuscriptPage(
       return out.replace(/\\s+/g, "-").replace(/-{2,}/g, "-").replace(/^[.-]+/, "").replace(/[.-]+$/, "");
     }
 
-    /** 어느 원고의 묶음인지 파일명만 봐도 알아야 한다 - 날짜 + 제목. */
+    /**
+     * ZIP 파일명 = 날짜 + 짧은 영어 키워드(slug 앞 네 단어, 40자 이내).
+     * 2026-12-13: 제미나이 제목(80자 안팎, 따옴표·물결·쉼표 섞임)을 그대로 넣었더니 크롬이 같은
+     * ZIP을 받아 놓고 버렸다 - 같은 바이트를 영어 이름으로 주면 저장됐다(실측). 그래서 제목을 빼고
+     * 영어 slug만 쓴다. 안에 든 이미지 파일명(번호-설명)은 보관함과 같아야 하므로 그대로 둔다.
+     */
     function zipFileNameFor(topic) {
-      var stem = safeName(topic.title || topic.keyword).slice(0, 60).replace(/[.-]+$/, "");
-      return topic.date + "-" + (stem || "원고") + "-이미지.zip";
+      var words = String(topic.slug || "").toLowerCase().split("-").filter(function (w) {
+        return w && /^[a-z0-9]+$/.test(w);
+      });
+      var stem = "";
+      for (var i = 0; i < words.length && i < 4; i += 1) {
+        var next = stem ? stem + "-" + words[i] : words[i];
+        if (next.length > 40) break;
+        stem = next;
+      }
+      return topic.date + "-" + (stem || "images") + ".zip";
     }
 
     function extOf(url) {
@@ -1307,6 +1343,7 @@ export function renderManuscriptPage(
     var viewMode = {};
 
     function shadowTabsHtml(topic, mode) {
+      if (topic.trial) return '<div class="shadow-tabs"><button type="button" class="shadow-tab" data-mode="trial">← 원고 1·2·3 비교로</button></div>';
       if (!topic.gemini) return "";
       return '<div class="shadow-tabs">'
         + '<button type="button" class="shadow-tab' + (mode === "orig" ? " on" : "") + '" data-mode="orig">기존</button>'
@@ -1410,10 +1447,164 @@ export function renderManuscriptPage(
       window.scrollTo(0, 0);
     }
 
+
+    // ---- writer 2단계 시험(2026-12): 원고 1·2·3 블라인드 탭 + 선택 기록 ----
+    // 선택을 기록하기 전에는 어느 원고가 무엇인지 화면에도 페이지 데이터에도 없다. 기록(= /api/trial-pick -> GitHub Actions) 뒤
+    // 다시 그려진 페이지에서 라벨과 검수 수정 목록이 공개된다. 읽기 전용이다 - 이 화면에서는 발행·수정·이미지가 없다.
+    var trialPane = {};
+    var trialRaw = {};
+    var VIA_LABEL = { as_is: "그대로 발행", minor: "조금 손봄", major: "많이 손봄", unusable: "못 씀" };
+    var VERDICT_LABEL = { wrong: "틀림", unsupported: "근거 없음" };
+    var APPLIED_LABEL = { fixed: "고침", deleted: "지움", none: "그대로 둠", not_found: "문장 못 찾음" };
+
+    function trialRecordedKey(jobId) { return "trialPickSent:" + jobId; }
+    function trialSent(jobId) { try { return localStorage.getItem(trialRecordedKey(jobId)); } catch (e) { return null; } }
+
+    function trialTabsHtml(topic, cur) {
+      var t = topic.trial;
+      var h = '<div class="shadow-tabs">';
+      t.panes.forEach(function (p) {
+        h += '<button type="button" class="shadow-tab' + (p.n === cur ? " on" : "") + '" data-pane="' + p.n + '">원고 ' + p.n + (t.revealed && p.label ? "" : "") + '</button>';
+      });
+      if (t.revealed) h += '<button type="button" class="shadow-tab" data-pane="orig">운영 원고 화면</button>';
+      return h + '</div>';
+    }
+
+    function trialReviewHtml(p) {
+      if (!p.stats) return p.warnings && p.warnings.length ? '<div class="trial-rev warn">' + p.warnings.map(esc).join("<br>") + '</div>' : "";
+      var s = p.stats;
+      var h = '<div class="trial-rev"><b>사실 검수</b> · 실행 ' + s.durationSec + '초 · 틀림 ' + s.wrong + '건(고침 ' + s.fixed + ') · 근거 없음 ' + s.unsupported
+        + '건(지움 ' + s.deleted + ') · 단서 문구 ' + s.hedgeBefore + ' → ' + s.hedgeAfter + ' · 변경률 ' + s.changeRatePct + '%';
+      if (s.reviewError) h += '<br><span class="warn">검수 실패: ' + esc(s.reviewError) + '</span>';
+      if (p.warnings && p.warnings.length) h += '<br><span class="warn">' + p.warnings.map(esc).join("<br>") + '</span>';
+      if (p.claims && p.claims.length) {
+        h += '<table><tr><th>판정</th><th>주장</th><th>처리</th></tr>' + p.claims.map(function (c) {
+          return '<tr><td>' + esc(VERDICT_LABEL[c.verdict] || c.verdict) + '</td><td>' + esc(c.claim)
+            + (c.original ? '<br><small>원문: ' + esc(c.original) + '</small>' : '')
+            + (c.replacement ? '<br><small>수정: ' + esc(c.replacement) + '</small>' : '')
+            + '</td><td>' + esc(APPLIED_LABEL[c.applied] || c.applied) + '</td></tr>';
+        }).join("") + '</table>';
+      }
+      return h + '</div>';
+    }
+
+    function trialPickFormHtml(topic) {
+      var t = topic.trial;
+      if (t.revealed) {
+        var pk = t.pick;
+        var h = '<div class="trial-pick"><h3>선택 기록</h3><div class="row">발행할 원고: <b>원고 ' + pk.n + '</b></div>';
+        Object.keys(pk.viability).sort().forEach(function (n) { h += '<div class="row">원고 ' + esc(n) + ' — ' + esc(VIA_LABEL[pk.viability[n]] || pk.viability[n]) + '</div>'; });
+        if (pk.note) h += '<div class="row">메모: ' + esc(pk.note) + '</div>';
+        return h + '<div class="row"><small>' + esc(kstTime(pk.pickedAt)) + ' 기록</small></div></div>';
+      }
+      var sent = trialSent(topic.jobId);
+      if (sent) return '<div class="trial-pick"><h3>선택 기록</h3><div class="row">기록 요청을 보냈습니다(' + esc(kstTime(sent)) + '). 1~2분 뒤 새로고침하면 라벨과 검수 내용이 공개됩니다.</div></div>';
+      var h2 = '<div class="trial-pick"><h3>이 중 무엇을 발행하시겠습니까?</h3><div class="row">';
+      t.panes.forEach(function (p) {
+        if (p.available) h2 += '<label><input type="radio" name="tp-pick" value="' + p.n + '"> 원고 ' + p.n + '</label>';
+      });
+      h2 += '</div>';
+      t.panes.forEach(function (p) {
+        if (!p.available) return;
+        h2 += '<div class="row">원고 ' + p.n + ' 발행 가능성: <select data-via="' + p.n + '"><option value="">선택</option>'
+          + '<option value="as_is">그대로</option><option value="minor">조금 손봄</option><option value="major">많이 손봄</option><option value="unusable">못 씀</option></select></div>';
+      });
+      h2 += '<div class="row"><textarea id="tp-note" maxlength="500" placeholder="한 줄 메모(선택)"></textarea></div>'
+        + '<div class="toolbar"><button class="btn primary" id="tp-submit">선택 기록</button></div></div>';
+      return h2;
+    }
+
+    function submitTrialPick(topic, btn) {
+      var t = topic.trial;
+      var radio = wrap.querySelector('input[name="tp-pick"]:checked');
+      if (!radio) { toast("발행할 원고를 고르세요"); return; }
+      var via = {};
+      var missing = false;
+      t.panes.forEach(function (p) {
+        if (!p.available) return;
+        var el = wrap.querySelector('select[data-via="' + p.n + '"]');
+        if (!el || !el.value) missing = true; else via[String(p.n)] = el.value;
+      });
+      if (missing) { toast("원고별 발행 가능성을 모두 고르세요"); return; }
+      if (location.protocol === "file:") { toast("온라인 원고 페이지에서만 기록할 수 있습니다"); return; }
+      var noteEl = document.getElementById("tp-note");
+      var label = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "보내는 중…";
+      function fail(msg) { btn.disabled = false; btn.textContent = label; toast(msg); }
+      fetch("/api/trial-pick", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jobId: topic.jobId, picked: Number(radio.value), viability: via, note: noteEl ? noteEl.value : "" }),
+      }).then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (body) {
+          if (res.status === 202) {
+            try { localStorage.setItem(trialRecordedKey(topic.jobId), new Date().toISOString()); } catch (e) {}
+            toast("선택 기록 요청을 보냈습니다 — 1~2분 뒤 새로고침하세요");
+            render(topic.jobId);
+            return;
+          }
+          fail((body && body.error) || ("기록 실패(" + res.status + ")"));
+        });
+      }).catch(function () { fail("기록 요청 실패 — 로그인이 만료됐을 수 있습니다. 새로고침 후 다시 누르세요"); });
+    }
+
+    function renderTrial(topic) {
+      var t = topic.trial;
+      var cur = trialPane[topic.jobId] || 1;
+      var pane = t.panes[cur - 1];
+      document.querySelectorAll(".navbtn").forEach(function (b) {
+        b.classList.toggle("active", b.getAttribute("data-job-id") === topic.jobId);
+      });
+      history.replaceState(null, "", "#" + topic.jobId);
+
+      var showRaw = Boolean(trialRaw[topic.jobId + ":" + cur]);
+      var blocks = showRaw && pane.rawBlocks ? pane.rawBlocks : pane.blocks;
+      var g = { blocks: blocks, title: pane.title };
+
+      var h = trialTabsHtml(topic, cur);
+      h += '<div class="shadow-note">🧪 <b>writer 비교 시험</b> — 같은 주제의 원고 세 편입니다. ' + (t.revealed ? '선택이 기록돼 라벨을 공개합니다.' : '어느 원고가 무엇인지는 선택을 기록한 뒤 공개됩니다.') + ' 읽기 전용입니다(발행·수정·이미지 없음).</div>';
+      if (t.revealed && pane.label) h += '<div class="cat-badge">' + esc(pane.label) + (t.pick && t.pick.n === cur ? '<span class="trial-badge">선택함</span>' : '') + '</div>';
+      if (!pane.available) {
+        h += '<div class="shadow-err">⚠️ 이 원고는 만들어지지 않았습니다 — ' + esc(pane.error || "") + '</div>';
+      } else {
+        if (pane.title) h += '<div class="doc-title">' + esc(pane.title) + '</div>';
+        h += '<div class="doc-sub">' + esc(topic.date) + ' · 본문 ' + pane.charCount + '자(공백 제외) · <code>' + esc(topic.jobId.slice(0, 8)) + '</code></div>';
+        h += '<div class="toolbar"><button class="btn primary" id="t-body">📋 본문 복사 (서식 유지)</button>'
+          + '<button class="btn" id="t-body-plain">📋 본문 복사 (서식 없음)</button>'
+          + (pane.title ? '<button class="btn" id="t-title">📋 제목 복사</button>' : '')
+          + (t.revealed && pane.rawBlocks ? '<button class="btn" id="t-raw">' + (showRaw ? '검수 뒤 원고 보기' : '검수 전 원고 보기') + '</button>' : '')
+          + '</div>';
+        h += '<div class="shadow-body" id="t-preview">' + geminiBodyHtml(g) + '</div>';
+        if (t.revealed) h += trialReviewHtml(pane);
+      }
+      h += trialPickFormHtml(topic);
+
+      wrap.innerHTML = h;
+      wrap.querySelectorAll(".shadow-tab").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var v = btn.getAttribute("data-pane");
+          if (v === "orig") { viewMode[topic.jobId] = "trial-orig"; render(topic.jobId); return; }
+          trialPane[topic.jobId] = Number(v);
+          render(topic.jobId);
+        });
+      });
+      var on = function (id, fn) { var el = document.getElementById(id); if (el) el.addEventListener("click", fn); };
+      on("t-body", function () { copyRich(geminiRichHtml(g), geminiPlain(g)); });
+      on("t-body-plain", function () { copyText(geminiPlain(g)); });
+      on("t-title", function () { copyText(pane.title); });
+      on("t-raw", function () { trialRaw[topic.jobId + ":" + cur] = !showRaw; render(topic.jobId); });
+      on("tp-submit", function () { submitTrialPick(topic, document.getElementById("tp-submit")); });
+      document.getElementById("main").scrollTop = 0;
+      window.scrollTo(0, 0);
+    }
+
 ${publishButton ? publishScript(publishButton) : ""}
     function render(jobId) {
       var topic = findTopic(jobId);
       if (!topic) return;
+      if (topic.trial && viewMode[jobId] !== "trial-orig") { renderTrial(topic); return; }
       if (topic.gemini && viewMode[jobId] === "gemini") { renderGemini(topic); return; }
 
       document.querySelectorAll(".navbtn").forEach(function (b) {
@@ -1433,6 +1624,7 @@ ${publishButton ? publishScript(publishButton) : ""}
       sub.push(blocks.length > 0
         ? "이미지 " + blocks.length + "자리 · 생성 " + madeCount + "장"
         : '<span class="bad">이미지 자리 없음</span>');
+      if (topic.writerLabel) sub.push(esc(topic.writerLabel));
       sub.push("<code>" + esc(topic.jobId.slice(0, 8)) + "</code>");
 
       var h = shadowTabsHtml(topic, "orig");

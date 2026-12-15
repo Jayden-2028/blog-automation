@@ -148,7 +148,8 @@ async function main(): Promise<void> {
       assert(pageErrors.length === 0, `뷰어 스크립트 오류가 없어야 한다 (${pageErrors.join(" / ")})`);
 
       const suggested = download.suggestedFilename();
-      assert(suggested === "2026-11-06-제목에-금지문자-있음-이미지.zip", `ZIP 파일명이 날짜 + 제목이어야 한다 (${suggested})`);
+      // 2026-12-13: 긴 한글 제목 파일명을 크롬이 버려서 날짜 + 영어 slug로 바꿨다.
+      assert(suggested === "2026-11-06-test-slug.zip", `ZIP 파일명이 날짜 + 영어 slug여야 한다 (${suggested})`);
 
       const zipPath = resolve(dir, "downloaded.zip");
       await download.saveAs(zipPath);

@@ -16,7 +16,7 @@ import "dotenv/config";
 
 import { escapeTelegramHtml } from "../../notifications/TelegramNotifier.js";
 import { notifierForJobId } from "../../notifications/notifierForJob.js";
-import { triggerWritingForJob } from "./triggerWriting.js";
+import { routeWritingAfterResearch } from "../gemini-write/routeWritingAfterResearch.js";
 import { runResearchStage } from "../writing/runArticleJob.js";
 import { RESEARCH_PROVIDER } from "../../config/researchProvider.js";
 
@@ -53,8 +53,13 @@ async function main(): Promise<void> {
   console.log(`   파일: ${result.researchFilePath}`);
 
   console.log("\n▶ 원고 작성으로 자동 연결 중...");
-  await triggerWritingForJob(jobId);
-  console.log("✅ 완료 - job:write를 발화했습니다. 초안이 준비되면 Telegram으로 알림이 갑니다");
+  // ENT_WRITER=gemini(writer 3단계)면 대상 job은 맥미니 G2 대기열로 가고, 아니면 지금처럼 job:write를 발화한다.
+  const routed = await routeWritingAfterResearch(jobId);
+  console.log(
+    routed.route === "gemini"
+      ? "✅ 완료 - 맥미니 제미나이 집필 대기열에 올렸습니다(끝나면 job:write가 형식만 맞춥니다)"
+      : "✅ 완료 - job:write를 발화했습니다. 초안이 준비되면 Telegram으로 알림이 갑니다"
+  );
 }
 
 main().catch((error) => {

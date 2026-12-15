@@ -671,6 +671,8 @@ export async function prepareManuscript(
     sourceUrl,
     // 엔터는 값을 남기지 않는다(없으면 엔터) - 기존 행과 모양이 같아야 비교·되돌리기가 쉽다.
     ...(trackOfJob(job) === DEFAULT_TRACK ? {} : { track: trackOfJob(job) }),
+    // 원고 출처(writer 3단계). 값이 있는 job만 싣는다 - 옛 원고는 행 모양이 그대로다.
+    ...(typeof job.metadata?.writerSource === "string" ? { writerSource: job.metadata.writerSource } : {}),
   };
 
   await writeManuscriptFile(

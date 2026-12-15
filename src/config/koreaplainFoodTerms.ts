@@ -53,7 +53,7 @@ export const KOREAN_DISH_NAMES = [
   // 국·찌개·탕·전골
   "jjigae", "chigae", "guk", "gukbap", "tang", "jeongol", "kimchi jjigae", "doenjang jjigae", "sundubu", "budae jjigae",
   "samgyetang", "seolleongtang", "gomtang", "galbitang", "gamjatang", "haejangguk", "miyeokguk", "yukgaejang", "maeuntang",
-  "sundaeguk", "tteokguk", "ttukbaegi", "chueotang", "dakhanmari", "dak bokkeumtang", "dakdoritang",
+  "sundaeguk", "tteokguk", "ttukbaegi", "chueotang", "dakhanmari", "dak bokkeumtang", "dakdoritang", "haemultang",
   // 밥·죽·도시락
   "bap", "bibimbap", "bibim", "bokkeumbap", "ssambap", "deopbap", "juk", "jeonbokjuk", "dosirak", "hanjeongsik", "heotjesatbap",
   // 면
@@ -62,7 +62,7 @@ export const KOREAN_DISH_NAMES = [
   // 고기·구이·찜
   "bulgogi", "galbi", "kalbi", "galbijjim", "tteokgalbi", "samgyeopsal", "samgyupsal", "chadolbaegi", "bossam", "jokbal",
   "dakgalbi", "jjimdak", "agujjim", "jjim", "jeyuk", "bokkeum", "gopchang", "makchang", "yukhoe", "hanu", "heukdwaeji",
-  "gwamegi", "hoe", "chimaek", "yangnyeom", "anju",
+  "gwamegi", "hoe", "chimaek", "yangnyeom", "anju", "godeungeo gui", "gui",
   // 전·만두·김밥·반찬
   "jeon", "pajeon", "buchimgae", "bindaetteok", "mandu", "gimbap", "kimbap", "gimmari", "banchan", "kimchi", "gyeran jjim",
   "sundae", "abai sundae", "tangsuyuk",
@@ -139,6 +139,8 @@ export const KOREAN_FOOD_REGIONS = [
 export const REGIONAL_DISH_NAMES = [
   "hodu gwaja", "hodugwaja", "hwangnam", "gyeongju bread", "gwamegi", "milmyeon", "dwaeji gukbap", "chungmu gimbap", "makguksu",
   "ssiat hotteok", "abai sundae", "omegi tteok", "gogi guksu", "heukdwaeji", "black pork", "chodang sundubu", "eonyang bulgogi",
+  // 제주 향토 음식(2026-12-02 음식 이름 목록 - 지역명 없이 Regional Food에 있는 것).
+  "jeonbokjuk", "haemul ttukbaegi",
 ] as const;
 
 const hasRegion = makeMatcher(KOREAN_FOOD_REGIONS);

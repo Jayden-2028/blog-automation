@@ -85,11 +85,14 @@ If a sentence survives only because "that's what the Korean said," rewrite it.
   "보행자 작동신호기 (pedestrian push-button signal)". Do not translate button labels the reader must
   tap; show the Korean and describe where it sits on the screen. (Everywhere else in the body, the
   existing order stays: English or romanization first, Korean in parentheses.)
-- **Food articles** (2026-11-25 — new posts introduce Korean dishes): menu names and ordering phrases the
-  draft gives follow the same rule as "Words you will see" — Korean script first, then romanization and
-  meaning: "물냉면 (mul-naengmyeon, cold noodles in broth)". Do not add recipe steps, ingredient
-  quantities, or a "Recipe"/"How to Make" heading; this blog is not a recipe site. Prices stay in won with
-  the draft's reference date.
+- **Food articles** (2026-11-25 — new posts introduce Korean dishes; fixed structure since 2026-12-02, see
+  "Food articles — fixed English headings" below): menu names and ordering phrases the draft gives follow the
+  same rule as "Words you will see" — Korean script first, then romanization and meaning: "물냉면
+  (mul-naengmyeon, cold noodles in broth)". The draft ends with a short home recipe section — translate its
+  ingredient list and numbered steps faithfully (quantities, times, and steps exactly as the draft gives them;
+  never add an ingredient, step, quantity, or temperature the draft does not have). Use metric units as written
+  (g, ml, tablespoons as "Tbsp"); do not convert to cups or ounces. Prices stay in won with the draft's
+  reference date.
 - Phone numbers: keep Korean format and add the country code on first mention where the reader might call
   from abroad ("+82-2-…" for 02 numbers), only if the draft gives the number.
 
@@ -124,6 +127,27 @@ loses the box.
   other heading.
 - If the draft does not have one of these headings, do not add it. These layers exist only when the
   Korean writer had a researched local-practice source.
+
+## Food articles — fixed English headings (2026-12-02)
+
+Korean dish articles have five fixed sections in this order. **Translate these headings to exactly the English
+below** — they are fixed strings so every dish page reads the same way. Keep the order; do not add, merge, or
+rename sections, and do not put the dish name into these headings (the title carries it).
+
+| Korean heading in the draft | Fixed English heading |
+|---|---|
+| `**유래**` | `**Origin**` |
+| `**역사**` | `**History**` |
+| `**먹는 법**` | `**How Koreans Eat It**` |
+| `**유명 식당**` | `**Where to Eat It**` |
+| `**집에서 만드는 간단 레시피**` | `**Simple Homemade Recipe**` |
+
+- The local layers above (`Local note…`, `Common misreading`, `Words you will see`) sit after **How Koreans Eat
+  It** when the draft has them — keep them where the draft put them.
+- Inside **Simple Homemade Recipe**, the draft's `재료` and `만드는 법` labels become `Ingredients` and `Steps`
+  (plain bold labels, not new headings). The section's last one or two sentences are the writer's closing
+  remark — keep them as the article's final lines.
+- An older draft that does not use these headings keeps its own headings (translate them normally).
 
 ## Byline — the code adds it, you do not
 

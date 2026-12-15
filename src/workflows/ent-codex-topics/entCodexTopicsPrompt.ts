@@ -1,0 +1,48 @@
+// Codex 라인 프롬프트(2026-12-10). **내용 가이드를 넣지 않는다** - 세 가지만 준다:
+//   1) "이 블로그에 맞는 오늘자 포스팅 주제 10건을 제안하라" + 오늘 날짜
+//   2) 블로그 주소와 RSS 최근 글 목록(제목·링크·날짜)
+//   3) 출력 JSON 형식(파싱을 위한 규격일 뿐 주제 선정 기준이 아니다)
+// 원문은 테스트(testEntCodexTopics)가 통째로 고정한다 - 문장을 바꾸면 테스트가 깨지고, 그것이 "가이드를 슬쩍 넣지 않는다"는 장치다.
+
+import { ENT_CODEX_BLOG_URL, ENT_CODEX_TOPIC_COUNT } from "../../config/entCodexTopics.js";
+
+export type EntCodexRssPost = { title: string; link: string; date: string };
+
+export function buildEntCodexTopicsPrompt(input: { today: string; posts: readonly EntCodexRssPost[] }): string {
+  const list = input.posts.length > 0 ? input.posts.map((post) => `- ${post.date} ${post.title} ${post.link}`).join("\n") : "(없음)";
+  return [
+    `오늘은 ${input.today}입니다.`,
+    `아래 블로그에 맞는 오늘자 포스팅 주제 ${ENT_CODEX_TOPIC_COUNT}건을 제안하세요.`,
+    ``,
+    `블로그: ${ENT_CODEX_BLOG_URL}`,
+    ``,
+    `최근 글 목록(날짜 제목 링크):`,
+    list,
+    ``,
+    `출력 형식: {"topics": [...]} JSON 하나만 출력합니다. topics는 ${ENT_CODEX_TOPIC_COUNT}개, 각 항목은 {"keyword": 주제어, "headline": 제목 한 줄, "summary": 20자 안팎 한 줄 이유}입니다.`,
+  ].join("\n");
+}
+
+/** `codex exec --output-schema`용. 구조화 출력은 최상위가 객체여야 해서 배열을 `topics`로 감싼다(프롬프트에도 같은 모양으로 적는다). */
+export const ENT_CODEX_OUTPUT_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  additionalProperties: false,
+  required: ["topics"],
+  properties: {
+    topics: {
+      type: "array",
+      minItems: ENT_CODEX_TOPIC_COUNT,
+      maxItems: ENT_CODEX_TOPIC_COUNT,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["keyword", "headline", "summary"],
+        properties: {
+          keyword: { type: "string" },
+          headline: { type: "string" },
+          summary: { type: "string" },
+        },
+      },
+    },
+  },
+};

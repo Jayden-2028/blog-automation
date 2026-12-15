@@ -57,6 +57,28 @@ for (const [korean, english] of LOCAL_LAYERS) {
 assert(LOCAL_CALLOUT_CLASSES.size === LOCAL_LAYERS.length, "변환기 콜아웃 표에 규격 밖 항목이 있다");
 console.log("✅ 로컬 레이어 3개: 한글 소제목 = 고정 영문 소제목 = 콜아웃 클래스");
 
+// ---------- Korea Plain 음식 글 고정 다섯 절 (2026-12-02) ----------
+// 한글 소제목(koreaplain.md) → 고정 영문 소제목(koreaplain-ko-en.md)이 문자열로 이어진다. 순서도 같아야 한다.
+const FOOD_SECTIONS: Array<[string, string]> = [
+  ["**유래**", "**Origin**"],
+  ["**역사**", "**History**"],
+  ["**먹는 법**", "**How Koreans Eat It**"],
+  ["**유명 식당**", "**Where to Eat It**"],
+  ["**집에서 만드는 간단 레시피**", "**Simple Homemade Recipe**"],
+];
+let lastStyleIndex = -1;
+for (const [korean, english] of FOOD_SECTIONS) {
+  const styleIndex = koreaplainStyle.indexOf("`" + korean + "`");
+  assert(styleIndex > lastStyleIndex, `koreaplain.md 음식 구성에 순서대로 있어야 한다: ${korean}`);
+  lastStyleIndex = styleIndex;
+  assert(koreaplainTranslation.includes("`" + korean + "` | `" + english + "`"), `번역 지침 음식 소제목 표: ${korean} → ${english}`);
+}
+// 레시피 금지는 "레시피 의도 키워드 제외 + 마지막 절에 간단 레시피"로 바뀌었다 - 옛 금지 문구가 남으면 집필·번역이 서로 부딪힌다.
+assert(!koreaplainStyle.includes("**레시피 금지.**"), "koreaplain.md에 옛 레시피 금지 절이 남았다");
+assert(!koreaplainTranslation.includes("Do not add recipe steps"), "번역 지침에 옛 레시피 금지 문구가 남았다");
+assert(koreaplainStyle.includes("레시피 의도 키워드는 제안하지 않되, 본문 마지막 절에 간단 레시피를 둔다"), "koreaplain.md에 레시피 정리 문구가 없다");
+console.log("✅ koreaplain 음식 글 고정 다섯 절: 한글 소제목 = 고정 영문 소제목(순서 포함), 옛 레시피 금지 문구 없음");
+
 // 화자·마무리·소제목 상한 개정이 규격에 반영돼 있고, 10/29 개정은 되돌아가지 않았다.
 assert(koreaplainStyle.includes("한국에서 나고 자라 서울에 사는 한국인 필자"), "koreaplain.md 화자 절이 로컬 필자로 바뀌지 않았다");
 assert(!koreaplainStyle.includes("개인 경험·사적 화자를 쓰지"), "koreaplain.md에 옛 1인칭 전면 금지 문구가 남았다");

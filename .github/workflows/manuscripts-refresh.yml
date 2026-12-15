@@ -27,6 +27,9 @@ on:
       - "src/workflows/manuscripts/writeManuscriptPages.ts"
       # 인물 제미나이 비교 탭(2026-11-19)이 읽는 덧입힘 코드.
       - "src/workflows/gemini-person/geminiShadowView.ts"
+      # writer 2단계 시험 블라인드 탭(2026-12). 덧입힘(writerTrialView)·표시 판정(writerTrialTypes)이 이 폴더에 있다.
+      # 빠져 있어서 PR #90(뷰어 조회 수정)이 병합돼도 페이지가 다시 그려지지 않았다 - 수동 dispatch로 메웠다.
+      - "src/workflows/writer-trial/**"
       # 뷰어 "수정본 반영" API(Pages Function). 배포할 때 함께 묶여 올라가므로 바뀌면 다시 배포해야 한다.
       - "functions/**"
       - "cloudflare/manuscripts-pages/**"
