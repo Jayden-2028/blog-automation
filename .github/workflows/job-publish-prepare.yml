@@ -89,6 +89,7 @@ jobs:
           SOCIAL_TELEGRAM_CHAT_ID: ${{ secrets.SOCIAL_TELEGRAM_CHAT_ID }}
           KSCENE_TELEGRAM_BOT_TOKEN: ${{ secrets.KSCENE_TELEGRAM_BOT_TOKEN }}
           KSCENE_TELEGRAM_CHAT_ID: ${{ secrets.KSCENE_TELEGRAM_CHAT_ID }}
+          KOREAPLAIN_AUTO_PUBLISH: ${{ vars.KOREAPLAIN_AUTO_PUBLISH }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -171,6 +172,7 @@ jobs:
           SOCIAL_TELEGRAM_CHAT_ID: ${{ secrets.SOCIAL_TELEGRAM_CHAT_ID }}
           KSCENE_TELEGRAM_BOT_TOKEN: ${{ secrets.KSCENE_TELEGRAM_BOT_TOKEN }}
           KSCENE_TELEGRAM_CHAT_ID: ${{ secrets.KSCENE_TELEGRAM_CHAT_ID }}
+          KOREAPLAIN_AUTO_PUBLISH: ${{ vars.KOREAPLAIN_AUTO_PUBLISH }}
           FAILED_WORKFLOW_FILE: job-publish-prepare.yml
           # publish-poll이 남긴 진행 상태. 이미 준비 완료로 표시돼 큐에서 빠진 job도 이 파일로 찾는다.
           PUBLISH_POLL_STATE_FILE: ${{ runner.temp }}/publish-poll-state.json

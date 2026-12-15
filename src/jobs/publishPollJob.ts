@@ -19,6 +19,10 @@ import { prepareApprovedManuscripts } from "../workflows/manuscripts/prepareAppr
 import { notifyManuscriptsReady } from "../workflows/manuscripts/notifyManuscriptsReady.js";
 import { recordPublishPollError, recordPublishPollStage } from "./lib/publishPollState.js";
 import { notifySerperOutage } from "../workflows/images/notifySerperOutage.js";
+import { isKoreaplainAutoPublishEnabled } from "../config/pipelineGate.js";
+import { KOREAPLAIN_TRACK } from "../config/koreaplainTrack.js";
+import { trackOfJob } from "../notifications/telegramTracks.js";
+import { publishArticleToBlogspot } from "../workflows/publish/publishArticleToBlogspot.js";
 
 const MAX_JITTER_MS = 90_000;
 
@@ -47,6 +51,24 @@ async function main(): Promise<void> {
 
   recordPublishPollStage("준비 완료 알림");
   await notifyManuscriptsReady(results);
+
+  if (isKoreaplainAutoPublishEnabled()) {
+    const autoTargets = results.filter(
+      ({ job, result }) => result.status === "success" && trackOfJob(job) === KOREAPLAIN_TRACK
+    );
+    for (const [idx, { job }] of autoTargets.entries()) {
+      console.log(`▶ [KOREAPLAIN_AUTO_PUBLISH] (${idx + 1}/${autoTargets.length}) Blogger 자동 발행 중: ${job.keyword}`);
+      const pub = await publishArticleToBlogspot(job.id);
+      if (pub.ok) {
+        console.log(`✅ 자동 발행 완료: ${pub.url}`);
+      } else {
+        console.error(`⚠️ 자동 발행 실패/건너뜀 (${job.id}): ${pub.reason} (${pub.detail})`);
+      }
+      if (idx < autoTargets.length - 1) {
+        await new Promise((r) => setTimeout(r, 15_000));
+      }
+    }
+  }
 
   // 구글 이미지 검색이 멈췄으면 여기서 한 번 알린다. 수집은 네이버만으로 조용히 계속 돌기 때문에,
   // 알리지 않으면 무료 크레딧이 소진돼도 아무도 모른 채 이미지 품질만 떨어진다.

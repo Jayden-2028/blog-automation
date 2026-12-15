@@ -1,0 +1,46 @@
+# 리라이트 DRAFT 10편 WebP 호스팅 + 본문 삽입 + 격일(주 3~4회) 자동 예약 발행
+name: koreaplain-schedule-drafts
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "실제 Pages 배포·Blogger 패치·예약 발행 실행 (체크 안 하면 dry-run)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: koreaplain-schedule-drafts
+  cancel-in-progress: false
+
+jobs:
+  schedule:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Run koreaplain:schedule-drafts
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          BLOGGER_CLIENT_ID: ${{ secrets.BLOGGER_CLIENT_ID }}
+          BLOGGER_CLIENT_SECRET: ${{ secrets.BLOGGER_CLIENT_SECRET }}
+          BLOGGER_REFRESH_TOKEN: ${{ secrets.BLOGGER_REFRESH_TOKEN }}
+          BLOGGER_BLOG_ID: ${{ secrets.BLOGGER_BLOG_ID }}
+          KSCENE_BLOGGER_BLOG_ID: ${{ secrets.KSCENE_BLOGGER_BLOG_ID || vars.KSCENE_BLOGGER_BLOG_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          KSCENE_IMAGES_PAGES_PROJECT: ${{ vars.KSCENE_IMAGES_PAGES_PROJECT }}
+          KSCENE_IMAGES_BASE_URL: ${{ vars.KSCENE_IMAGES_BASE_URL }}
+          INPUT_APPLY: ${{ inputs.apply }}
+        run: |
+          if [ "$INPUT_APPLY" = "true" ]; then
+            npm run koreaplain:schedule-drafts -- --apply
+          else
+            npm run koreaplain:schedule-drafts
+          fi
