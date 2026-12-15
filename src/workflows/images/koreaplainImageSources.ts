@@ -104,23 +104,31 @@ export function usesKoreaplainImagePolicy(category: string | null | undefined): 
 }
 
 /**
- * koreaplain 웹 검색 출처 범위(2026-11-25). `open`(기본) = 엔터와 같은 웹 검색 후보에서 언론사만 뺀다.
- * `whitelist` = 2026-11-10의 공공·공식 출처 화이트리스트(repo variable `KOREAPLAIN_IMAGE_SOURCES=whitelist` - 되돌리는 스위치).
+ * koreaplain 웹 검색 출처 범위(2026-11-25, 2026-12-15 self_plus_kto 추가).
+ * - `open`(기본) = 엔터와 같은 웹 검색 후보에서 언론사만 뺀다.
+ * - `whitelist` = 2026-11-10의 공공·공식 출처 화이트리스트(KOREAPLAIN_IMAGE_SOURCES=whitelist).
+ * - `self_plus_kto` = 외부 웹 이미지 크롤링 전면 차단(0% 저작권 리스크 — 자체 HTML/WebP 카드 + KTO 공공누리 1유형만 사용).
  */
-export type KoreaplainSourceMode = "open" | "whitelist";
+export type KoreaplainSourceMode = "open" | "whitelist" | "self_plus_kto";
 
 export function koreaplainSourceMode(env: NodeJS.ProcessEnv = process.env): KoreaplainSourceMode {
-  return (env.KOREAPLAIN_IMAGE_SOURCES ?? "").trim().toLowerCase() === "whitelist" ? "whitelist" : "open";
+  const raw = (env.KOREAPLAIN_IMAGE_SOURCES ?? "").trim().toLowerCase();
+  if (raw === "whitelist") return "whitelist";
+  if (raw === "self_plus_kto") return "self_plus_kto";
+  return "open";
 }
 
 /**
- * 이 후보를 koreaplain 원고에 쓸 수 있는가. `open`이면 이미지 주소·출처 페이지 둘 다 언론사가 아니어야 하고,
- * `whitelist`면 둘 다 허용 목록 안이어야 한다(isAllowedKoreaplainCandidate).
+ * 이 후보를 koreaplain 원고에 쓸 수 있는가.
+ * - `self_plus_kto`: 웹 검색 후보를 전부 거부한다(자체 제작 WebP 카드 또는 KTO 관광사진만 허용).
+ * - `whitelist`: 이미지·출처 페이지 둘 다 허용 목록 안이어야 한다.
+ * - `open`: 언론사만 제외한다.
  */
 export function isUsableKoreaplainCandidate(
   candidate: { imageUrl: string; sourcePage?: string | null },
   mode: KoreaplainSourceMode = koreaplainSourceMode()
 ): boolean {
+  if (mode === "self_plus_kto") return false;
   if (mode === "whitelist") return isAllowedKoreaplainCandidate(candidate);
   if (isPressUrl(candidate.imageUrl)) return false;
   const sourcePage = (candidate.sourcePage ?? "").trim();

@@ -1,0 +1,59 @@
+# Korea Plain 이미지 없는 LIVE 포스트에 자체 제작 WebP 인포그래픽 카드 일괄 보강 (수동 실행 전용).
+# 기본은 dry-run(apply=false). 상세: src/workflows/koreaplain/enrichLiveVisualsCli.ts
+name: koreaplain-enrich-visuals
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "실제 생성·Pages 배포·Blogger 패치 적용 (체크 안 하면 dry-run)"
+        type: boolean
+        default: false
+      limit:
+        description: "처리할 최대 편수 (비우면 전체)"
+        type: string
+        default: ""
+      post_id:
+        description: "특정 Post ID 1건만 처리 (비우면 전체)"
+        type: string
+        default: ""
+
+concurrency:
+  group: koreaplain-enrich-visuals
+  cancel-in-progress: false
+
+jobs:
+  enrich:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install chromium --with-deps
+      - name: Run koreaplain:enrich-visuals
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          BLOGGER_CLIENT_ID: ${{ secrets.BLOGGER_CLIENT_ID }}
+          BLOGGER_CLIENT_SECRET: ${{ secrets.BLOGGER_CLIENT_SECRET }}
+          BLOGGER_REFRESH_TOKEN: ${{ secrets.BLOGGER_REFRESH_TOKEN }}
+          BLOGGER_BLOG_ID: ${{ secrets.BLOGGER_BLOG_ID }}
+          KSCENE_BLOGGER_BLOG_ID: ${{ secrets.KSCENE_BLOGGER_BLOG_ID || vars.KSCENE_BLOGGER_BLOG_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          KSCENE_IMAGES_PAGES_PROJECT: ${{ vars.KSCENE_IMAGES_PAGES_PROJECT }}
+          KSCENE_IMAGES_BASE_URL: ${{ vars.KSCENE_IMAGES_BASE_URL }}
+          INPUT_APPLY: ${{ inputs.apply }}
+          INPUT_LIMIT: ${{ inputs.limit }}
+          INPUT_POST_ID: ${{ inputs.post_id }}
+        run: |
+          ARGS=""
+          if [ "$INPUT_APPLY" = "true" ]; then ARGS="$ARGS --apply"; fi
+          if [ -n "$INPUT_LIMIT" ]; then ARGS="$ARGS --limit=$INPUT_LIMIT"; fi
+          if [ -n "$INPUT_POST_ID" ]; then ARGS="$ARGS --post-id=$INPUT_POST_ID"; fi
+          npm run koreaplain:enrich-visuals -- $ARGS

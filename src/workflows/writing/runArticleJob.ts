@@ -44,6 +44,9 @@ import { createSources, listSourcesByJobId } from "../../services/supabase/repos
 import { createImage } from "../../services/supabase/repositories/imageRepository.js";
 import { runHeadlessClaude } from "../../services/llm/runHeadlessClaude.js";
 import type { RunHeadlessClaudeResult } from "../../services/llm/runHeadlessClaude.js";
+import { runGeminiText } from "../../services/llm/runGeminiText.js";
+import { isKoreaplainGeminiWritingEnabled } from "../../config/koreaplainWriting.js";
+import { KOREAPLAIN_TRACK } from "../../config/koreaplainTrack.js";
 import { enforceWritingRules } from "./enforceWritingRules.js";
 import { runGeminiResearch } from "../../services/llm/runGeminiResearch.js";
 import { runCodexResearch } from "../../services/llm/runCodexResearch.js";
@@ -971,7 +974,28 @@ async function runWritingStageInner(
       today,
       brief,
     });
-    const runWriter = options.runWriter ?? ((p) => defaultRunWriter(p));
+    const runWriter =
+      options.runWriter ??
+      (async (p: string, outPath: string) => {
+        if (job.category === KOREAPLAIN_TRACK && isKoreaplainGeminiWritingEnabled()) {
+          const researchBody = await defaultReadResearchFile(researchPath);
+          const fullPrompt =
+            `${p}\n\n` +
+            `[중요: Gemini API 직접 출력 규칙]\n` +
+            `도구(Read/Write)가 없으므로 파일에 쓰지 말고 완성된 마크다운 원고 전문(프론트매터/메타 블록 포함)을 응답 전체로 출력하세요.\n` +
+            (researchBody ? `\n[참고 자료조사 파일 (${researchPath})]\n${researchBody}\n` : "");
+          const res = await runGeminiText({ prompt: fullPrompt, timeoutMs: humanizeAwareTimeoutMs() });
+          if (!res.ok) return { ok: false as const, error: res.error };
+          const cleaned = res.output
+            .replace(/^```(?:markdown|md)?\s*\n?/i, "")
+            .replace(/\n?```\s*$/i, "")
+            .trim();
+          await mkdir(dirname(outPath), { recursive: true });
+          await writeFile(outPath, cleaned, "utf8");
+          return { ok: true as const, rawOutput: res.output };
+        }
+        return defaultRunWriter(p);
+      });
     const ran = await runWriter(prompt, draftPath);
     if (!ran.ok) {
       await ArticleJobRepository.mergeMetadata(jobId, { lastError: `[writing] ${ran.error}` });

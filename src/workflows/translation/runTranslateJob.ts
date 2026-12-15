@@ -21,6 +21,8 @@ import type { ApplyUnifiedRevisionResult } from "../writing/applyUnifiedRevision
 import { escapeTelegramHtml } from "../../notifications/TelegramNotifier.js";
 import { trackOfJob } from "../../notifications/telegramTracks.js";
 import { runHeadlessClaude } from "../../services/llm/runHeadlessClaude.js";
+import { runGeminiText } from "../../services/llm/runGeminiText.js";
+import { isKoreaplainGeminiWritingEnabled } from "../../config/koreaplainWriting.js";
 import { describeError } from "../../services/describeError.js";
 import { createArticleForJob, listArticlesByJobId } from "../../services/supabase/repositories/articleRepository.js";
 import { publishArticleToTelegraph } from "../../services/telegraph/telegraphClient.js";
@@ -78,10 +80,14 @@ type DraftMeta = { searchDescription?: unknown; slug?: unknown; shortName?: unkn
 export async function runTranslateJob(jobId: string, options: RunTranslateJobOptions = {}): Promise<RunTranslateJobResult> {
   const loadJob = options.loadJob ?? ((id) => ArticleJobRepository.findById(id));
   const loadArticles = options.loadArticles ?? listArticlesByJobId;
+  const env = options.env ?? process.env;
+  const useGemini = isKoreaplainGeminiWritingEnabled(env);
   const runTranslator =
     options.runTranslator ??
     (async (prompt: string) => {
-      const result = await runHeadlessClaude({ prompt, timeoutMs: TRANSLATE_TIMEOUT_MS });
+      const result = useGemini
+        ? await runGeminiText({ prompt, timeoutMs: TRANSLATE_TIMEOUT_MS })
+        : await runHeadlessClaude({ prompt, timeoutMs: TRANSLATE_TIMEOUT_MS });
       return result.ok ? { ok: true as const, output: result.output } : { ok: false as const, error: result.error };
     });
   const saveArticle =
@@ -93,14 +99,13 @@ export async function runTranslateJob(jobId: string, options: RunTranslateJobOpt
         content: input.content,
         status: skipEnglishReview ? "approved" : "review",
         platform: ENGLISH_ARTICLE_PLATFORM,
-        ai_model: "claude-headless(translate ko-en)",
+        ai_model: useGemini ? "gemini(translate ko-en)" : "claude-headless(translate ko-en)",
       }));
   const mergeMetadata = options.mergeMetadata ?? ((id, patch) => ArticleJobRepository.mergeMetadata(id, patch));
   const publishTelegraph = options.publishTelegraph ?? publishArticleToTelegraph;
   const notifyReview = options.notifyReview ?? notifyEnglishReview;
   const notifyFailure = options.notifyFailure ?? notifyTranslationFailed;
   const now = options.now ?? (() => new Date());
-  const env = options.env ?? process.env;
   const autoApprove = options.autoApprove ?? ((target) => autoApproveDraft(target));
   const applyRevision = options.applyRevision ?? ((j, before, after) => applyUnifiedRevision(j, before, after));
   const notifyText =
