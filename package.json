@@ -87,6 +87,7 @@
     "koreaplain:reimage": "tsx src/workflows/images/reimageKoreaplainCli.ts",
     "koreaplain:enrich-visuals": "tsx src/workflows/koreaplain/enrichLiveVisualsCli.ts",
     "koreaplain:schedule-drafts": "tsx src/workflows/koreaplain/scheduleRewrittenDraftsCli.ts",
+    "koreaplain:self-heal": "tsx src/workflows/koreaplain/selfHealCli.ts",
     "images:health": "tsx src/workflows/images/checkPagesImageHealthCli.ts",
     "test:refix-image-markers": "tsx src/workflows/images/testRefixImageMarkers.ts",
     "test:collect-web-images": "tsx src/workflows/images/testCollectWebImages.ts",
