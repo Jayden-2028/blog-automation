@@ -56,18 +56,34 @@ export const KOREAPLAIN_LABELS = [
 ] as const;
 export type KoreaplainLabel = (typeof KOREAPLAIN_LABELS)[number];
 
+/** 애드센스 리빌딩 3대 통합 필러 라벨(2026-12-15). */
+export const KOREAPLAIN_PILLAR_LABELS = [
+  "Arrival & Transit",
+  "Everyday Korea",
+  "Food & Ordering",
+] as const;
+export type KoreaplainPillarLabel = (typeof KOREAPLAIN_PILLAR_LABELS)[number];
+export type KoreaplainAnyLabel = KoreaplainLabel | KoreaplainPillarLabel;
+
 /**
  * 시드 하나. `subLabel`은 음식 시드에만 있다(2026-11-25) - 발행 시 상위 라벨 "Food & Dining"에 하위 라벨 하나를 더 단다.
+ * `pillarLabel`은 adsense_pillars 모드에서 Blogger 3대 필러 라벨을 직접 지정할 때 쓴다.
  */
 export type KoreaplainSeed = {
   query: string;
   label: KoreaplainLabel;
   subLabel?: KoreaplainFoodSubLabel;
+  pillarLabel?: KoreaplainPillarLabel;
   /** 음식 묶음(음식 이름 목록만, 2026-12-02). 생략하면 이름에서 지역명을 뺀 것 - koreaplainDishes.ts dishFamilyOf. */
   family?: string;
 };
 
 const seeds = (label: KoreaplainLabel, queries: readonly string[]): KoreaplainSeed[] => queries.map((query) => ({ query, label }));
+const pillarSeeds = (
+  pillarLabel: KoreaplainPillarLabel,
+  legacyLabel: KoreaplainLabel,
+  queries: readonly string[]
+): KoreaplainSeed[] => queries.map((query) => ({ query, label: legacyLabel, pillarLabel }));
 
 /**
  * **이전(생활 가이드 전반) 시드 241개 - 2026-11-25부터 비활성 보관.** 지우지 않는다: ① 이 시드로 만든 옛 job의 Blogger 라벨이
@@ -430,21 +446,99 @@ export const KOREAPLAIN_FOOD_SEEDS_RETIRED: readonly KoreaplainSeed[] = [
 ];
 
 /**
- * 주제 선정 모드(2026-11-25). 기본 `food`(음식 시드 + 음식 규칙). `KSCENE_TOPIC_MODE=legacy`면 이전 시드·규칙으로 되돌린다
- * (워크플로 kscene-topic.yml이 저장소 변수 KSCENE_TOPIC_MODE를 넘긴다). 되돌리기는 변수 하나다.
+ * 애드센스 승인용 3대 필러 실전 가이드 시드(45개, 2026-12-15 Antigravity 재설계).
+ * KSCENE_TOPIC_MODE=adsense_pillars 일 때만 활성화된다.
+ * 단순 정의("what is ~?")를 배제하고 비교·비용·주문·생존 해결형 질의만 사용한다.
  */
-export type KoreaplainTopicMode = "food" | "legacy";
-export const KOREAPLAIN_TOPIC_MODE: KoreaplainTopicMode = process.env.KSCENE_TOPIC_MODE?.trim().toLowerCase() === "legacy" ? "legacy" : "food";
-
-/** 수집에 쓰는 시드(모드가 정한다). 음식 모드에서 이전 시드는 수집에 쓰이지 않는다. */
-export const KOREAPLAIN_SEEDS: readonly KoreaplainSeed[] = KOREAPLAIN_TOPIC_MODE === "food" ? KOREAPLAIN_FOOD_SEEDS : KOREAPLAIN_LEGACY_SEEDS;
+export const KOREAPLAIN_ADSENSE_PILLAR_SEEDS: readonly KoreaplainSeed[] = [
+  ...pillarSeeds("Arrival & Transit", "Travel & Transit", [
+    "incheon airport to seoul",
+    "arex express vs all stop",
+    "climate card vs t-money",
+    "wowpass korea card",
+    "korea esim vs sim card",
+    "how to ride seoul bus",
+    "ktx train booking foreigner",
+    "seoul subway transfer rules",
+    "t-luggage seoul station",
+    "incheon airport late night bus",
+    "kakao t without korean number",
+    "gimpo airport to myeongdong",
+    "ktx vs srt train korea",
+    "korea intercity bus booking",
+    "incheon airport tax refund",
+  ]),
+  ...pillarSeeds("Everyday Korea", "Living in Korea", [
+    "naver map in english",
+    "papago translation app korea",
+    "korean pharmacy otc medicine",
+    "convenience store medicine korea",
+    "how to recycle trash korea",
+    "food waste disposal korea",
+    "olive young tax refund",
+    "korean convenience store atm",
+    "korea voltage adapter plug",
+    "korea public holiday closures",
+    "seoul coin locker subway",
+    "korean hospital clinic foreigner",
+    "coupang without arc korea",
+    "korea phone plan tourist",
+    "korean subway etiquette rules",
+  ]),
+  ...pillarSeeds("Food & Ordering", "Food & Dining", [
+    "how to order korean kiosk",
+    "korean restaurant call button",
+    "korean bbq ordering guide",
+    "solo dining honbap seoul",
+    "how to order tteokbokki",
+    "korean cafe ordering guide",
+    "korean fried chicken delivery",
+    "gwangjang market ordering",
+    "korean convenience store meal",
+    "catchtable global seoul",
+    "korean breakfast before 10am",
+    "non spicy korean food",
+    "vegetarian korean food ordering",
+    "korean street food prices",
+    "how to drink soju etiquette",
+  ]),
+];
 
 /**
- * 시드 문구 -> 라벨. 자동완성 결과가 어느 시드에서 나왔는지로 글 라벨을 정한다. **이전 시드와 음식 시드를 둘 다** 싣는다 -
- * 모드와 무관하게 옛 job(이전 시드)의 라벨이 그대로 나와야 한다.
+ * 주제 선정 모드(2026-11-25, 2026-12-15 adsense_pillars 추가).
+ * 기본 `food`(기존 테스트/운영 호환). `KSCENE_TOPIC_MODE=legacy` 또는 `KSCENE_TOPIC_MODE=adsense_pillars`로 전환.
+ */
+export type KoreaplainTopicMode = "food" | "legacy" | "adsense_pillars";
+export const KOREAPLAIN_TOPIC_MODE: KoreaplainTopicMode = (() => {
+  const raw = process.env.KSCENE_TOPIC_MODE?.trim().toLowerCase();
+  if (raw === "legacy") return "legacy";
+  if (raw === "adsense_pillars") return "adsense_pillars";
+  return "food";
+})();
+
+/** 수집에 쓰는 시드(모드가 정한다). */
+export const KOREAPLAIN_SEEDS: readonly KoreaplainSeed[] =
+  KOREAPLAIN_TOPIC_MODE === "adsense_pillars"
+    ? KOREAPLAIN_ADSENSE_PILLAR_SEEDS
+    : KOREAPLAIN_TOPIC_MODE === "food"
+      ? KOREAPLAIN_FOOD_SEEDS
+      : KOREAPLAIN_LEGACY_SEEDS;
+
+/**
+ * 시드 문구 -> 라벨. 자동완성 결과가 어느 시드에서 나왔는지로 글 라벨을 정한다.
  */
 export const KOREAPLAIN_LABEL_BY_SEED: Readonly<Record<string, KoreaplainLabel>> = Object.fromEntries(
-  [...KOREAPLAIN_LEGACY_SEEDS, ...KOREAPLAIN_FOOD_SEEDS_RETIRED, ...KOREAPLAIN_FOOD_SEEDS].map((seed) => [seed.query, seed.label])
+  [
+    ...KOREAPLAIN_LEGACY_SEEDS,
+    ...KOREAPLAIN_FOOD_SEEDS_RETIRED,
+    ...KOREAPLAIN_FOOD_SEEDS,
+    ...KOREAPLAIN_ADSENSE_PILLAR_SEEDS,
+  ].map((seed) => [seed.query, seed.label])
+);
+
+/** 시드 문구 -> 3대 필러 라벨(adsense_pillars 시드만). */
+export const KOREAPLAIN_PILLAR_BY_SEED: Readonly<Record<string, KoreaplainPillarLabel>> = Object.fromEntries(
+  KOREAPLAIN_ADSENSE_PILLAR_SEEDS.flatMap((seed) => (seed.pillarLabel ? [[seed.query, seed.pillarLabel]] : []))
 );
 
 /** 시드 문구 -> 음식 하위 라벨(음식 시드만). */
@@ -463,6 +557,8 @@ export const KOREAPLAIN_DEFAULT_LABEL: KoreaplainLabel = "Living in Korea";
  */
 export function koreaplainLabelsFor(job: { seedQuery?: string | null; keyword?: string | null; directInput?: boolean }): string[] {
   const seed = job.seedQuery ?? "";
+  const pillar = KOREAPLAIN_PILLAR_BY_SEED[seed];
+  if (pillar) return [pillar];
   const label = KOREAPLAIN_LABEL_BY_SEED[seed];
   if (label) {
     const subLabel = KOREAPLAIN_SUBLABEL_BY_SEED[seed];

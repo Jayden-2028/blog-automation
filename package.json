@@ -85,6 +85,7 @@
     "images:fill": "tsx src/workflows/images/fillMissingImagesCli.ts",
     "images:repair-pages": "tsx src/workflows/images/repairPagesImagesCli.ts",
     "koreaplain:reimage": "tsx src/workflows/images/reimageKoreaplainCli.ts",
+    "koreaplain:enrich-visuals": "tsx src/workflows/koreaplain/enrichLiveVisualsCli.ts",
     "images:health": "tsx src/workflows/images/checkPagesImageHealthCli.ts",
     "test:refix-image-markers": "tsx src/workflows/images/testRefixImageMarkers.ts",
     "test:collect-web-images": "tsx src/workflows/images/testCollectWebImages.ts",
