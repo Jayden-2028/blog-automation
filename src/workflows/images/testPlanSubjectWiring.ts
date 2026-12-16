@@ -4,8 +4,12 @@
 // 검색어는 넘어갔지만 대상은 넘어가지 않아, 판정자가 마커 원문("청사 외관")을 기준으로 오세훈
 // 사진 4장을 전부 버렸다. 검색은 A, 판정은 B - 같은 모양의 결함이 세 번째다.
 // 그래서 **판정 함수가 실제로 받은 값**을 본다.
-import { collectWebImagesForJob } from "./collectWebImagesForJob.js";
+import { collectWebImagesForJob as collectWebImagesForJobReal } from "./collectWebImagesForJob.js";
 import type { ChooseImageInput } from "./collectWebImages.js";
+
+// 캡션 작성기는 Claude 비전 호출이다 - 테스트는 주입한다(2026-12-16).
+const collectWebImagesForJob: typeof collectWebImagesForJobReal = (input, options = {}) =>
+  collectWebImagesForJobReal(input, { captionWriter: async () => "테스트 캡션", ...options });
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`❌ ${message}`);

@@ -5,9 +5,13 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { buildPrompt, buildWebImageSlots, collectWebImages } from "./collectWebImages.js";
+import { buildPrompt, buildWebImageSlots, collectWebImages as collectWebImagesReal } from "./collectWebImages.js";
 import type { ChooseImageInput } from "./collectWebImages.js";
 import { extractTrailingJson } from "../../services/llm/runHeadlessCodex.js";
+
+// 캡션 작성기는 Claude 비전 호출이다 - 테스트는 주입한다(2026-12-16).
+const collectWebImages: typeof collectWebImagesReal = (input, options = {}) =>
+  collectWebImagesReal(input, { captionWriter: async () => "테스트 캡션", ...options });
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`❌ ${message}`);

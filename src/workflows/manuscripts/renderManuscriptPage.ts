@@ -1123,7 +1123,7 @@ export function renderManuscriptPage(
         return '<div class="cand-note bad">⚠️ 마지막 교체 실패(후보 ' + rec.candidateNumber + '): ' + esc(rec.error || "알 수 없는 오류")
           + ' — 다른 후보를 고르거나, 후보가 다 마음에 안 들면 텔레그램 🖼 이미지 수정으로 다시 수집하세요.</div>';
       }
-      return '<div class="cand-note">✅ 후보 ' + rec.candidateNumber + '번으로 교체됨 · 캡션은 그대로입니다 — 위 캡션을 확인하고 필요하면 수정하세요.'
+      return '<div class="cand-note">✅ 후보 ' + rec.candidateNumber + '번으로 교체됨 · ' + (rec.captionRewritten ? '캡션도 새 사진에 맞춰 다시 썼습니다 — 위 캡션을 한 번 확인하세요.' : '캡션은 그대로입니다 — 위 캡션을 확인하고 필요하면 수정하세요.')
         + (rec.alreadyPublished ? ' <b>이미 발행된 글에는 반영되지 않았습니다.</b>' : '') + '</div>';
     }
 
@@ -1132,7 +1132,7 @@ export function renderManuscriptPage(
       if (pickBusy(topic, n)) { toast(n + "번 이미지 교체가 진행 중입니다 — 1~2분 뒤 새로고침하세요"); return; }
       var shots = imagesFor(topic, n);
       var from = shots[0] && shots[0].url ? shots[0].url : "";
-      if (!window.confirm(n + "번 이미지를 후보 " + candNumber + "번으로 교체합니다.\\n캡션은 그대로 남으니 교체 후 확인해 주세요.\\n이미 발행된 글에는 반영되지 않습니다. 계속할까요?")) return;
+      if (!window.confirm(n + "번 이미지를 후보 " + candNumber + "번으로 교체합니다.\\n캡션도 새 사진에 맞춰 다시 씁니다(작성에 실패하면 옛 캡션이 남으니 교체 후 확인해 주세요).\\n이미 발행된 글에는 반영되지 않습니다. 계속할까요?")) return;
       btn.disabled = true;
       function fail(msg) { btn.disabled = false; toast(msg); }
       fetch("/api/image-pick", {

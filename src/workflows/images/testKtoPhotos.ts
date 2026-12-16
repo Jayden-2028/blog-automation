@@ -19,8 +19,8 @@ import { optimizeImage } from "../../services/images/optimizeImage.js";
 import { KOREAPLAIN_PHOTO_GRADE, photoGradeLib } from "../../services/images/photoGrade.js";
 import { readImageSize } from "../../services/images/imageDimensions.js";
 import { collectKtoPhotos, KTO_FIT_CAUTION, KTO_MAX_CALLS_PER_MANUSCRIPT, assignKtoCandidates, ktoShootKey, rankKtoPhotos, scoreKtoPhoto } from "./collectKtoPhotos.js";
-import { collectWebImagesForJob } from "./collectWebImagesForJob.js";
-import { collectWebImages } from "./collectWebImages.js";
+import { collectWebImagesForJob as collectWebImagesForJobReal } from "./collectWebImagesForJob.js";
+import { collectWebImages as collectWebImagesReal } from "./collectWebImages.js";
 import type { ChooseImageInput, WebImageSlot } from "./collectWebImages.js";
 import { generateManuscriptImages } from "./generateManuscriptImages.js";
 import {
@@ -35,6 +35,12 @@ import {
 import { buildKoreaplainKtoHints, buildKtoSlotHints, captureFallbackQueries, hangulDishesIn, koreanSlotTexts, romanizedDishesIn } from "./koreanFoodNames.js";
 import { validateAiPrompt } from "./refixImageMarkers.js";
 import type { ManuscriptImageConfig } from "../../config/manuscriptImages.js";
+
+// 캡션 작성기는 Claude 비전 호출이다 - 테스트는 주입한다(2026-12-16).
+const collectWebImagesForJob: typeof collectWebImagesForJobReal = (input, options = {}) =>
+  collectWebImagesForJobReal(input, { captionWriter: async () => "테스트 캡션", ...options });
+const collectWebImages: typeof collectWebImagesReal = (input, options = {}) =>
+  collectWebImagesReal(input, { captionWriter: async () => "테스트 캡션", ...options });
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`❌ ${message}`);

@@ -5,13 +5,17 @@
 //
 // 네트워크는 기본으로 치지 않는다. `--live`를 주면 실제 i.ytimg.com에 HEAD를 날려 **주소 규칙이
 // 아직 유효한지** 확인한다(유튜브가 바꾸면 조용히 0장이 되는 경로라, 가끔 눈으로 봐야 한다).
-import { collectWebImages } from "./collectWebImages.js";
+import { collectWebImages as collectWebImagesReal } from "./collectWebImages.js";
 import {
   extractYoutubeVideoIds,
   fetchTrailerFrameCandidates,
   trailerFrameUrl,
 } from "./youtubeTrailerFrames.js";
 import type { ImageCandidate } from "./searchNaverImages.js";
+
+// 캡션 작성기는 Claude 비전 호출이다 - 테스트는 주입한다(2026-12-16).
+const collectWebImages: typeof collectWebImagesReal = (input, options = {}) =>
+  collectWebImagesReal(input, { captionWriter: async () => "테스트 캡션", ...options });
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`❌ ${message}`);

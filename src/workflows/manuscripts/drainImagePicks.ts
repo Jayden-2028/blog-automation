@@ -39,6 +39,8 @@ export type DrainPickResult = {
   status: "applied" | "failed" | "skipped";
   error?: string;
   alreadyPublished?: boolean;
+  /** 교체한 사진을 보고 캡션도 새로 썼는가(2026-12-16). */
+  captionRewritten?: boolean;
 };
 
 export type DrainImagePicksOutcome = {
@@ -102,7 +104,11 @@ export function imagePickDrainMessage(
   }
   lines.push("");
   if (results.some((r) => r.status === "applied")) {
-    lines.push("캡션은 그대로입니다 - 새 그림과 맞는지 확인하고 필요하면 뷰어에서 고치세요.");
+    const kept = results.some((r) => r.status === "applied" && r.captionRewritten !== true);
+    if (results.some((r) => r.status === "applied" && r.captionRewritten === true)) {
+      lines.push("캡션도 새 사진에 맞춰 다시 썼습니다 - 뷰어에서 한 번 확인하세요.");
+    }
+    if (kept) lines.push("캡션은 그대로입니다 - 새 그림과 맞는지 확인하고 필요하면 뷰어에서 고치세요.");
   }
   if (results.some((r) => r.status === "applied" && r.alreadyPublished)) {
     lines.push("이미 발행된 글에는 반영되지 않습니다(원고·뷰어만 바뀜).");
@@ -203,6 +209,7 @@ export async function drainImagePicks(input: DrainImagePicksInput): Promise<Drai
           candidateNumber: item.candidateNumber,
           status: "applied",
           alreadyPublished: outcome.record.alreadyPublished === true,
+          captionRewritten: outcome.record.captionRewritten === true,
         });
         console.log(`✅ ${item.slotIndex}번 ← 후보 ${item.candidateNumber}번`);
       } else {
@@ -267,6 +274,7 @@ async function single(request: ImagePickRequest, deps: ApplyImagePickDeps, why: 
           candidateNumber: request.candidateNumber,
           status: "applied",
           alreadyPublished: outcome.record.alreadyPublished === true,
+          captionRewritten: outcome.record.captionRewritten === true,
         }
       : { slotIndex: request.index, candidateNumber: request.candidateNumber, status: "failed", error: outcome.reason };
   return { mode: "single", results: [result], deploys: 1, notifications: 1, remaining: 0 };

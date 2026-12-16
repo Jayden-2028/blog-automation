@@ -5,7 +5,7 @@
 
 import { KOREAPLAIN_TRACK } from "../../config/koreaplainTrack.js";
 import { buildFallbackImagePrompts, buildFallbackPrompt } from "./buildFallbackImagePrompts.js";
-import { collectWebImagesForJob } from "./collectWebImagesForJob.js";
+import { collectWebImagesForJob as collectWebImagesForJobReal } from "./collectWebImagesForJob.js";
 import { generateManuscriptImages } from "./generateManuscriptImages.js";
 import {
   AI_IMAGE_CREDIT,
@@ -24,6 +24,10 @@ import type { ImageCandidate } from "./searchNaverImages.js";
 import type { ImagePlan } from "./planImageSlots.js";
 import { buildPlanPrompt } from "./planImageSlots.js";
 import type { ManuscriptImageConfig } from "../../config/manuscriptImages.js";
+
+// 캡션 작성기는 Claude 비전 호출이다 - 테스트는 주입한다(2026-12-16).
+const collectWebImagesForJob: typeof collectWebImagesForJobReal = (input, options = {}) =>
+  collectWebImagesForJobReal(input, { captionWriter: async () => "테스트 캡션", ...options });
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`❌ ${message}`);

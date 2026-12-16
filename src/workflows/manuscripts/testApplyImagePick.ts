@@ -189,6 +189,39 @@ async function main(): Promise<void> {
     console.log("✅ 후보 교체 - 업로드가 바꾼 확장자를 기록 이름에 반영");
   }
 
+  // (d) 교체한 사진을 보고 캡션도 새로 쓴다(2026-12-16). 입력에 옛 캡션·마커 설명이 없고, 실패하면 옛 캡션을 둔다.
+  {
+    const job = makeJob({ imageCandidates: { ...CANDS, "1": CANDS["1"].map((c) => (c.number === 3 ? { ...c, title: "후보3 기사 제목" } : c)) } });
+    const seen: { sourcePage: string; sourceTitle: string; keyword: string; bytes: number }[] = [];
+    const { deps, calls } = makeDeps(job, {
+      writeCaption: async (input) => {
+        seen.push({ sourcePage: input.sourcePage, sourceTitle: input.sourceTitle, keyword: input.keyword, bytes: input.buffer.length });
+        return "'테스트 키워드' 제작발표회 현장. 사진=스타뉴스";
+      },
+    });
+    const out = await applyImagePick({ jobId: JOB_ID, index: 1, candidateNumber: 3, fromUrl: OLD_URL }, deps);
+    assert(out.status === "applied" && out.record.captionRewritten === true, "캡션 재작성 기록");
+    const patch = calls.metadata[calls.metadata.length - 1] as { images: ManuscriptImage[] };
+    assert(patch.images.find((i) => i.index === 1)!.description === "'테스트 키워드' 제작발표회 현장. 사진=스타뉴스", "DB 캡션이 새로 쓴 것");
+    assert(patch.images.find((i) => i.index === 2)!.description === "캡션2", "다른 슬롯 캡션은 그대로");
+    assert(calls.topics[0].manuscript.images.find((i) => i.index === 1)!.description.includes("제작발표회"), "manifest 캡션도 갱신");
+    assert(seen.length === 1 && seen[0].sourcePage === "https://c.example/p3" && seen[0].sourceTitle === "후보3 기사 제목" && seen[0].bytes === JPEG.length, "새 후보의 출처·바이트로 쓴다");
+    assert(calls.notified[0].includes("캡션도 새 사진에 맞춰 다시 썼습니다") && !calls.notified[0].includes("캡션은 그대로"), `안내문 (${calls.notified[0]})`);
+    console.log("✅ 후보 교체 - 캡션도 새 사진 기준으로 다시 쓴다");
+
+    // 작성 실패(null·throw): 옛 캡션 유지 + 기존 안내문
+    for (const writeCaption of [async () => null, async () => { throw new Error("boom"); }] as ApplyImagePickDeps["writeCaption"][]) {
+      const failJob = makeJob();
+      const f = makeDeps(failJob, { writeCaption });
+      const res = await applyImagePick({ jobId: JOB_ID, index: 1, candidateNumber: 3, fromUrl: OLD_URL }, f.deps);
+      assert(res.status === "applied" && res.record.captionRewritten === false, "교체는 성공, 캡션 재작성만 false");
+      const p = f.calls.metadata[f.calls.metadata.length - 1] as { images: ManuscriptImage[] };
+      assert(p.images.find((i) => i.index === 1)!.description === "캡션1", "실패하면 옛 캡션 유지");
+      assert(f.calls.notified[0].includes("캡션은 그대로"), "실패하면 기존 안내문");
+    }
+    console.log("✅ 후보 교체 - 캡션 작성 실패 시 옛 캡션과 기존 안내문");
+  }
+
   // 이미 발행된 글
   {
     const { deps, calls } = makeDeps(makeJob(), { isPublished: async () => true });

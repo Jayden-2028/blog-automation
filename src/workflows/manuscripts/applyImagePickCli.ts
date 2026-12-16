@@ -105,6 +105,12 @@ async function main(): Promise<void> {
           ? { ok: true as const, url: uploaded.url, extension: uploaded.extension, width: uploaded.width, height: uploaded.height }
           : { ok: false as const, error: uploaded.error };
       },
+      // 교체한 사진을 보고 캡션을 새로 쓴다(2026-12-16). 사용설명서(koreaplain) 트랙은 영어 캡션이다.
+      writeCaption: async ({ buffer, mimeType, sourcePage, sourceTitle, keyword, job }) => {
+        const { writeCaptionFromImage } = await import("../images/captionFromImage.js");
+        const filePath = await writeTemp(buffer);
+        return writeCaptionFromImage({ filePath, sourcePage, sourceTitle, subject: keyword, captionLanguage: trackOfJob(job) === "kscene" ? "en" : "ko" });
+      },
       mergeJobMetadata: async (jobId, patch) => {
         await ArticleJobRepository.mergeMetadata(jobId, patch);
       },

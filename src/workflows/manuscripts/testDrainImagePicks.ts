@@ -367,6 +367,8 @@ async function main(): Promise<void> {
     assert(text.includes("이미 발행된 글에는 반영되지 않습니다"), "발행된 글이면 그 줄이 붙는다");
     const long = imagePickDrainMessage("키워드", [{ slotIndex: 1, candidateNumber: 1, status: "failed", error: "x".repeat(500) }]);
     assert(long.split("\n").every((line) => line.length <= 200), "오류가 길어도 한 줄을 넘치지 않는다");
+    const rewritten = imagePickDrainMessage("키워드", [{ slotIndex: 1, candidateNumber: 1, status: "applied", captionRewritten: true }]);
+    assert(rewritten.includes("캡션도 새 사진에 맞춰 다시 썼습니다") && !rewritten.includes("캡션은 그대로"), "캡션을 다시 썼으면 그 안내만");
     console.log("✅ 묶음 알림 문구");
   }
 
