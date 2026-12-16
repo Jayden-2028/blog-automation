@@ -68,6 +68,7 @@ const baseDeps = {
   countToday: async () => 0,
   // 실제 Bing 호출 방지(.env에 키가 있어도 테스트는 네트워크를 타지 않는다). 전용 케이스에서만 스텁을 넣는다.
   bing: false as const,
+  generateInfographic: false as const,
   insertPost: async () => ({ ok: true as const, postId: "p1", url: "https://b.example.com/p1.html", isDraft: true }),
 };
 
@@ -482,6 +483,84 @@ async function main(): Promise<void> {
     const bingOtherTrack = await bingRun(async () => ({ ok: true, submitted: 2 }), { loadJob: async () => job(), koreaplainBlogId: undefined });
     assert(bingOtherTrack.calls.length === 0, "koreaplain이 아닌 트랙은 제출하지 않는다");
     console.log("✅ Bing 제출 - 글+All Guides 1배치, 실패·예외·키 없음에도 발행 success, 초안·다른 트랙은 제외");
+
+    // ---- 4:5 D+ 인포그래픽 자동 생성·캐시 재사용(2026-12-16) ----
+    let infoGenCalls = 0;
+    let infoInsertedHtml = "";
+    const infoSavedPatches: Record<string, unknown>[] = [];
+    const infoOk = await publishArticleToBlogspot("job-1", {
+      ...baseDeps,
+      koreaplainBlogId: "506709987398630214",
+      asDraft: true,
+      tkmSite: false,
+      loadJob: async () => koreaplainJob(),
+      loadArticles: async () => [article(), article({ id: 2, platform: "blogspot", title: "Sikhye Guide", content: tkmBody })],
+      insertPost: async (input) => {
+        infoInsertedHtml = input.contentHtml;
+        return { ok: true as const, postId: "p13", url: `${site}/draft-info`, isDraft: true };
+      },
+      rehostImages: async ({ images }) => ({ images, rehosted: 0, complete: false, deployed: false, failures: [] }),
+      saveJobMetadata: async (_id, patch) => {
+        infoSavedPatches.push(patch);
+      },
+      generateInfographic: async () => {
+        infoGenCalls += 1;
+        return {
+          imageUrl: "https://korea-manual-images-2026.pages.dev/infographic-test.webp",
+          altText: "How Sikhye Is Made visual flowchart",
+          caption: "Sikhye Quick Visual Guide",
+          variant: "timeline",
+        };
+      },
+    });
+    assert(infoOk.ok === true && infoGenCalls === 1, "신규 글 발행 시 generateInfographic 1회 호출");
+    assert(
+      infoInsertedHtml.includes('class="kp-infographic"') &&
+        infoInsertedHtml.includes('width="1080" height="1350"') &&
+        infoInsertedHtml.includes("https://korea-manual-images-2026.pages.dev/infographic-test.webp"),
+      "4:5 1080x1350 인포그래픽이 본문에 삽입돼야 한다"
+    );
+    assert(
+      Boolean(infoSavedPatches.find((p) => "infographicAsset" in p)),
+      "생성된 infographicAsset이 metadata에 저장돼야 한다"
+    );
+
+    let cacheGenCalls = 0;
+    let cacheInsertedHtml = "";
+    const cacheJob = koreaplainJob();
+    cacheJob.metadata = {
+      ...(cacheJob.metadata as Record<string, unknown>),
+      infographicAsset: {
+        imageUrl: "https://korea-manual-images-2026.pages.dev/infographic-cached.webp",
+        altText: "Cached 4:5 infographic",
+        caption: "Cached visual",
+        variant: "donut",
+      },
+    };
+    const cacheOk = await publishArticleToBlogspot("job-1", {
+      ...baseDeps,
+      koreaplainBlogId: "506709987398630214",
+      asDraft: false,
+      tkmSite: false,
+      loadJob: async () => cacheJob,
+      loadArticles: async () => [article(), article({ id: 2, platform: "blogspot", title: "Sikhye Guide", content: tkmBody })],
+      insertPost: async (input) => {
+        cacheInsertedHtml = input.contentHtml;
+        return { ok: true as const, postId: "p14", url: `${site}/2026/12/cached.html`, isDraft: false };
+      },
+      rehostImages: async ({ images }) => ({ images, rehosted: 0, complete: false, deployed: false, failures: [] }),
+      saveJobMetadata: async () => {},
+      generateInfographic: async () => {
+        cacheGenCalls += 1;
+        return null;
+      },
+    });
+    assert(cacheOk.ok === true && cacheGenCalls === 0, "cached infographicAsset이 있으면 재생성하지 않는다");
+    assert(
+      cacheInsertedHtml.includes("https://korea-manual-images-2026.pages.dev/infographic-cached.webp"),
+      "캐시된 인포그래픽 URL이 본문에 삽입돼야 한다"
+    );
+    console.log("✅ 4:5 D+ 인포그래픽 자동 삽입 및 infographicAsset 캐시 재사용 검증");
   }
 
   console.log("\n✅ 전체 테스트 통과");

@@ -36,6 +36,10 @@ jobs:
 
       - run: npm ci
 
+      - name: Chromium 설치 (4:5 인포그래픽 렌더링용)
+        continue-on-error: true
+        run: npx playwright install chromium --with-deps
+
       - name: Run job:publish-request
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -63,6 +67,7 @@ jobs:
           KSCENE_IMAGES_BASE_URL: ${{ vars.KSCENE_IMAGES_BASE_URL }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           # 사용설명서 글 공개 시 Bing URL 제출. 시크릿이 없으면 빈 값이라 기능이 조용히 꺼진다.
           BING_WEBMASTER_API_KEY: ${{ secrets.BING_WEBMASTER_API_KEY }}
           BING_SITE_URL: ${{ vars.BING_SITE_URL }}
