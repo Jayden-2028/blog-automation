@@ -157,8 +157,10 @@ export type ImagePickRecord = {
   candidateNumber: number;
   status: "done" | "failed";
   error?: string;
-  /** 이미 발행된 글이라 이번 교체가 발행본에는 반영되지 않는다. */
+  /** 이 교체가 이미 발행된 글이라 발행본에는 반영되지 않는다. */
   alreadyPublished?: boolean;
+  /** 교체한 사진을 보고 캡션도 새로 썼는가(2026-12-16). false면 캡션 작성에 실패해 옛 캡션이 남았다. */
+  captionRewritten?: boolean;
 };
 
 export type ViewerEditRecord = {
@@ -172,6 +174,8 @@ export type ImageCandidateRecord = {
   number: number;
   url: string;
   sourcePage: string;
+  /** 검색 결과 제목(2026-12-16). 후보 교체 때 캡션 작성기가 인물·작품 확인에 쓴다. 옛 기록에는 없다. */
+  title?: string;
   width?: number | null;
   height?: number | null;
   /** 이 자리에 채택된 후보인가. */

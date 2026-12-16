@@ -21,6 +21,8 @@ import { mapWithConcurrency } from "../../services/mapWithConcurrency.js";
 import { runHeadlessClaude } from "../../services/llm/runHeadlessClaude.js";
 import { runClaudeWebSearch } from "../../services/llm/runClaudeWebSearch.js";
 import { imageMakerSpecLines } from "./imageMakerSpec.js";
+import { fallbackCaption, writeCaptionFromImage } from "./captionFromImage.js";
+import type { CaptionFromImageInput } from "./captionFromImage.js";
 import { extractYoutubeVideoIds, fetchTrailerFrameCandidates } from "./youtubeTrailerFrames.js";
 import {
   describeDroppedCandidates,
@@ -247,6 +249,12 @@ export type ChooseImageInput = {
    * 나가므로 독자 언어여야 한다(실측: 첫 발행 글의 캡션 5개가 전부 한글로 나갔다). 기본 한국어.
    */
   captionLanguage?: "ko" | "en";
+  /**
+   * true면 판정자는 **고르기만** 하고 캡션은 쓰지 않는다(2026-12-16). 발행 캡션은 최종 채택된 이미지를
+   * `captionFromImage.ts`가 따로 보고 쓴다 - 판정자는 마커 설명·문단을 보며 고르므로 같은 호출에서 쓴 캡션에
+   * 마커 내용이 샌다(범죄도시5 실측). 관광사진(KTO) 경로는 판정자 캡션을 소개문으로 쓰므로 이 값을 켜지 않는다.
+   */
+  skipCaption?: boolean;
 };
 
 /** `picked`가 null이면 "쓸 만한 것이 없다"는 뜻이다. */
@@ -356,6 +364,11 @@ export type CollectWebImagesOptions = {
    * **호출은 1회 그대로**이고 비교 판단이라 정확도도 오른다(사용자 결정).
    */
   chooseImage?: (input: ChooseImageInput) => Promise<ChooseImageResult>;
+  /**
+   * 최종 채택된 이미지를 **보고** 발행 캡션을 쓰는 함수(2026-12-16). 기본은 `writeCaptionFromImage`(Claude 비전 1콜).
+   * 마커 설명·문단은 입력에 없다 - 캡션이 마커 내용을 되풀이하지 않게 하는 경계다. null을 돌려주면 호출부가 폴백한다.
+   */
+  captionWriter?: (input: CaptionFromImageInput) => Promise<string | null>;
   /** false면 비전 검증을 건너뛴다(시간·호출을 아끼고 싶을 때). 기본 true. */
   verify?: boolean;
   /**
@@ -829,6 +842,19 @@ export function groupShotRules(allowed: boolean): { group: string[]; composite: 
   };
 }
 
+/** 판정자가 캡션을 쓰지 않을 때의 마무리(2026-12-16). 캡션은 채택 뒤 `captionFromImage.ts`가 그 사진을 보고 따로 쓴다. */
+function skipCaptionSection(): string[] {
+  return [
+    "## 정직성 점검",
+    "캡션은 네가 쓰지 않는다 - 채택된 사진을 보고 다른 단계가 쓴다. 다만 **사진을 있는 그대로 소개했을 때**",
+    "위 문단과 어긋난다면(다른 행사·다른 인물·다른 작품) 그 사진은 이 자리에 맞지 않는 것이다 - `picked: null`로 비운다.",
+    "  - **단, `[공식 스틸]`은 예외다**(위 2-0). 문단과 다른 장면이어도 작품 비주얼을 보여주는 것이 목적이다.",
+    "",
+    '마지막 줄에 JSON 한 줄만 답한다: {"picked": 2, "reason": "한 문장"}',
+    '맞는 것이 하나도 없으면 {"picked": null, "reason": "왜 전부 안 되는지 한 문장"}.',
+  ];
+}
+
 export async function defaultChooseImage(input: ChooseImageInput): Promise<ChooseImageResult> {
   const prompt = [
     ...imageMakerSpecLines(input.spec === undefined ? undefined : input.spec),
@@ -899,6 +925,7 @@ export async function defaultChooseImage(input: ChooseImageInput): Promise<Choos
     "   보통 1500px 이상이라, 700px짜리 기사 캡처가 유일한 후보가 아니라면 그것을 고르지 않는다.",
     ...groupShotRules(groupShotsAllowed()).composite,
     "",
+    ...(input.skipCaption ? skipCaptionSection() : [
     "## 캡션 다시 쓰기 (2026-09-24 사용자 지적, 형식은 2026-10-12 사용자 결정)",
     "고른 사진을 **실제로 보고** 캡션을 쓴다. 마커 설명은 *무엇을 찾아야 했는지*일 뿐이고, 실제로",
     "무엇이 왔는지와 다를 수 있다. 실측 사고: \"예고편 명대사 장면\"이라 적힌 자리에 예고편 썸네일이",
@@ -926,6 +953,7 @@ export async function defaultChooseImage(input: ChooseImageInput): Promise<Choos
     "",
     '마지막 줄에 JSON 한 줄만 답한다: {"picked": 2, "caption": "이미지 소개 + 출처 한 줄", "reason": "한 문장"}',
     '맞는 것이 하나도 없으면 {"picked": null, "reason": "왜 전부 안 되는지 한 문장"}.',
+    ]),
   ].join("\n");
 
   const result = await runHeadlessClaude({
@@ -1271,14 +1299,16 @@ export async function collectWebImages(
     // (403)이라 자리가 통째로 비었다. 네이버가 준 직접 이미지 URL 12장이 손에 있었는데 쓰지
     // 않았다. 검색 후보는 색인에서 온 직접 URL이라 대체로 잘 받아진다.
     const agentPicks = [
-      { imageUrl: result.imageUrl, sourcePage: result.sourcePage, license: result.license },
-      ...(result.alternates ?? []),
+      { imageUrl: result.imageUrl, sourcePage: result.sourcePage, license: result.license, title: "" },
+      ...(result.alternates ?? []).map((alt) => ({ ...alt, title: "" })),
     ];
     const searchFallback = (prefetched.get(slot.index) ?? []).map((candidate) => ({
       imageUrl: candidate.link,
       sourcePage: candidate.sourcePage ?? "",
       // 검색 후보는 출처를 우리가 단정할 수 없다 - 분류는 비워 두고 비전 검증에 맡긴다.
       license: "",
+      // 검색 결과 제목(기사·페이지 제목, 키노라이츠는 "<키워드> 공식 스틸컷"). 캡션 작성기가 인물·작품을 확인하는 단서다.
+      title: candidate.title ?? "",
     }));
     const seenUrls = new Set(agentPicks.map((c) => c.imageUrl));
     const unfilteredCandidates = [...agentPicks, ...searchFallback.filter((c) => !seenUrls.has(c.imageUrl))];
@@ -1322,6 +1352,8 @@ export async function collectWebImages(
       imageUrl: string;
       sourcePage: string;
       license: string;
+      /** 검색 결과 제목. 없으면 빈 문자열. */
+      sourceTitle: string;
     };
     const candidates: Downloaded[] = [];
     // 후보 한 장이 실패한 사유. 자리가 끝내 비었을 때만 보고한다 - 한 장 실패는 정상 과정이다.
@@ -1383,6 +1415,7 @@ export async function collectWebImages(
         imageUrl: cand.imageUrl,
         sourcePage,
         license: cand.license || result.license,
+        sourceTitle: cand.title ?? "",
       });
     }
 
@@ -1400,15 +1433,19 @@ export async function collectWebImages(
     // 주소만 남긴다 - 파일은 이미 러너에 있지만 저장소에 올리면 원고당 수 MB씩 쌓인다.
     candidateLog.set(
       slot.index,
-      candidates.map((c) => ({ number: c.number, url: c.imageUrl, sourcePage: c.sourcePage, width: c.size?.width ?? null, height: c.size?.height ?? null }))
+      candidates.map((c) => ({ number: c.number, url: c.imageUrl, sourcePage: c.sourcePage, ...(c.sourceTitle ? { title: c.sourceTitle } : {}), width: c.size?.width ?? null, height: c.size?.height ?? null }))
     );
 
     // avif는 검증자(Claude Read)가 열지 못해 "내용을 확인하지 못했다"로 오탈락한다(실측: 너말고 자리 6).
     // 그 형식은 판정 대상에서 빼고, 열 수 있는 후보가 하나도 없으면 1순위를 그대로 쓴다.
     const openable = candidates.filter((c) => c.extension !== "avif");
     let chosen = candidates[0];
-    /** 검증자가 실제 사진을 보고 다시 쓴 캡션. 비면 마커 설명을 그대로 쓴다. */
-    let rewrittenCaption = "";
+    /**
+     * 판정자가 쓴 캡션과 그 후보 번호. 발행 캡션의 1순위가 아니다 - 최종 이미지를 보고 쓰는 작성기가 실패했을 때,
+     * **판정자가 고른 그 후보가 최종 이미지일 때만** 쓰는 2순위다(2026-12-16). 마커 설명으로는 절대 떨어지지 않는다.
+     */
+    let judgeCaption = "";
+    let judgeCaptionNumber = -1;
 
     if (verify && openable.length === 0) {
       failures.push(`[자리 ${slot.index}] ⚠️ avif라 비전 검증을 건너뛰고 저장했습니다 - 뷰어에서 한 번 확인하세요.`);
@@ -1428,6 +1465,7 @@ export async function collectWebImages(
         broadcastCapture: slot.broadcastCapture,
         keyword: input.keyword,
         captionLanguage: options.captionLanguage,
+        skipCaption: true,
       });
       if (verdict.picked === null) {
         for (const c of candidates) await rm(c.filePath, { force: true });
@@ -1437,8 +1475,10 @@ export async function collectWebImages(
         return null;
       }
       chosen = openable.find((c) => c.number === verdict.picked) ?? openable[0];
-      // 검증자가 사진을 보고 다시 쓴 캡션이 있으면 그것을 쓴다(2026-09-24). 없으면 마커 설명이다.
-      if (verdict.caption) rewrittenCaption = verdict.caption;
+      if (verdict.caption) {
+        judgeCaption = verdict.caption;
+        judgeCaptionNumber = chosen.number;
+      }
       if (candidates.length > 1) {
         failures.push(`[자리 ${slot.index}] ℹ️ 후보 ${candidates.length}장 중 ${chosen.number}번 채택: ${verdict.reason}`);
       }
@@ -1530,6 +1570,34 @@ export async function collectWebImages(
     await writeFile(filePath, buffer);
     if (filePath !== chosen.filePath) await rm(chosen.filePath, { force: true });
 
+    // 발행 캡션은 **최종 채택된 그 이미지(중복 교체·세로 자르기 이후의 바이트)를 보고** 쓴다(2026-12-16 사용자 지시).
+    // 마커 설명·문단은 "무엇을 찾을지"에만 쓰이고 여기에는 들어가지 않는다 - 작성기 입력에 아예 없다.
+    // 실패하면 마커 설명이 아니라 (같은 후보일 때만) 판정자 캡션 -> 출처만 있는 최소 캡션 -> 빈 캡션 순으로 떨어진다.
+    const captionWriter = options.captionWriter ?? writeCaptionFromImage;
+    let finalCaption: string | null = null;
+    if (extension === "avif") {
+      // Claude Read가 avif를 열지 못한다 - 호출하지 않고 바로 폴백한다.
+    } else {
+      finalCaption = await captionWriter({
+        filePath,
+        sourcePage: chosen.sourcePage ?? "",
+        sourceTitle: chosen.sourceTitle ?? "",
+        subject: input.keyword,
+        captionLanguage: options.captionLanguage,
+      }).catch(() => null);
+    }
+    if (!finalCaption) {
+      if (judgeCaption && judgeCaptionNumber === chosen.number) {
+        finalCaption = judgeCaption;
+        failures.push(`[자리 ${slot.index}] ℹ️ 사진 기준 캡션 작성에 실패해 판정자가 쓴 캡션을 씁니다.`);
+      } else {
+        finalCaption = fallbackCaption(chosen.sourcePage ?? "", options.captionLanguage ?? "ko");
+        failures.push(
+          `[자리 ${slot.index}] ℹ️ 사진 기준 캡션 작성에 실패해 ${finalCaption ? "출처만 있는 최소 캡션" : "빈 캡션"}으로 둡니다 - 뷰어에서 채우세요.`
+        );
+      }
+    }
+
     // 파이프라인은 러너가 곧 사라지므로 Storage에 올려야 뷰어가 본다. 업로드가 실패하면 채택하지
     // 않는다 - manifest에 URL 없는 항목을 넣으면 뷰어가 "이미지 없음"으로 그릴 뿐이다.
     let storageUrl: string | null = null;
@@ -1557,14 +1625,9 @@ export async function collectWebImages(
       fileName,
       imageUrl: chosen.imageUrl,
       sourcePage: chosen.sourcePage,
-      // 캡션은 **마커가 요구한 것**을 기준으로 둔다(2026-09-21). 수집기가 쓴 설명을 그대로 쓰면
-      // 사진에 맞춰 캡션이 바뀌어, 본문은 A를 말하는데 그림 설명은 B가 되는 드리프트가 생긴다
-      // (실측: 마커는 '포틀랜드'인데 캡션이 '금메달 기념촬영'으로 바뀌었다).
+      // alt는 마커가 요구한 것을 기준으로 둔다(2026-09-21). 캡션은 다르다 - 최종 이미지를 보고 쓴 것이다(2026-12-16).
       alt: slot.description,
-      // 캡션은 **검증자가 사진을 보고 쓴 것**을 우선한다(2026-09-24 사용자 지적). 그게 없을 때만
-      // 마커 설명으로 떨어진다. 마커 설명만 쓰면 "예고편 명대사 장면"이라 적힌 자리에 썸네일이
-      // 와도 캡션이 그대로 나가 독자에게 거짓이 된다.
-      caption: rewrittenCaption || slot.description,
+      caption: finalCaption,
       license: chosen.license || "출처 확인 필요",
       storageUrl,
       storedSize,

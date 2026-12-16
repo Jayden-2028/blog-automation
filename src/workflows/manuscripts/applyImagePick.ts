@@ -148,6 +148,11 @@ export type ApplyImagePickDeps = {
     context: string;
   }) => Promise<{ ok: true; buffer: Buffer; mimeType: string; width: number; height: number } | { ok: false; error: string }>;
   upload: (input: { jobId: string; index: number; buffer: Buffer; mimeType: string }) => Promise<{ ok: true; url: string; extension?: string; width?: number; height?: number } | { ok: false; error: string }>;
+  /**
+   * 교체한 사진을 **보고** 캡션을 새로 쓴다(2026-12-16). 입력에 마커 설명·옛 캡션이 없다. 실패하면 null - 옛 캡션을 둔다.
+   * 생략하면(테스트) 캡션을 건드리지 않는다.
+   */
+  writeCaption?: (input: { buffer: Buffer; mimeType: string; sourcePage: string; sourceTitle: string; keyword: string; job: ArticleJobRow }) => Promise<string | null>;
   mergeJobMetadata: (jobId: string, patch: Record<string, unknown>) => Promise<void>;
   saveTopic: (topic: ManuscriptTopicEntry) => Promise<void>;
   publishPage: (manifest: ManuscriptManifest) => Promise<void>;
@@ -184,17 +189,19 @@ export function fileNameFor(current: string | undefined, index: number, mimeType
  * 끝났는지 보려고 뷰어를 계속 새로고침해야 했다. 뷰어의 "⏳ 교체 중" 표식은 localStorage라 **다른 기기에서는
  * 아예 보이지 않는다**(renderManuscriptPage pickBusy) - 알림이 그 구멍도 메운다.
  *
- * 캡션을 함께 짚는 이유: 교체는 그림만 바꾸고 캡션(description)은 그대로 둔다(§3-b-4). 새 그림과 맞지 않으면
- * 뷰어에서 고쳐야 하므로 매번 확인을 권한다.
+ * 캡션: 2026-12-16부터 교체한 사진을 보고 다시 쓴다. 작성에 실패하면 옛 캡션이 남으므로 그때만 확인을 권한다.
  */
 export function imagePickDoneMessage(
   keyword: string,
   request: ImagePickRequest,
-  alreadyPublished: boolean
+  alreadyPublished: boolean,
+  captionRewritten = false
 ): string {
   const lines = [
     `🖼 "${keyword}" ${request.index}번 이미지를 후보 ${request.candidateNumber}번으로 바꿨습니다.`,
-    "캡션은 그대로입니다 - 새 그림과 맞는지 확인하고 필요하면 뷰어에서 고치세요.",
+    captionRewritten === true
+      ? "캡션도 새 사진에 맞춰 다시 썼습니다 - 뷰어에서 한 번 확인하세요."
+      : "캡션은 그대로입니다 - 새 그림과 맞는지 확인하고 필요하면 뷰어에서 고치세요.",
   ];
   // 이미 발행된 글이면 뷰어·원고만 바뀐다. 전에도 이 경우만 알렸다 - 문구를 그대로 유지한다.
   if (alreadyPublished) lines.push("이미 발행된 글에는 반영되지 않습니다(원고·뷰어만 바뀜).");
@@ -278,7 +285,19 @@ export async function applyImagePick(request: ImagePickRequest, deps: ApplyImage
   const uploaded = await deps.upload({ jobId: job.id, index: request.index, buffer, mimeType });
   if (!uploaded.ok) return fail(`업로드 실패: ${uploaded.error}`, topic, manifest);
 
-  // 슬롯 갱신. 캡션(description)·prompt는 **유지**한다 - 사용자가 뷰어 캡션 수정으로 고친다(§3-b-4).
+  // 캡션은 **바뀐 사진을 보고** 다시 쓴다(2026-12-16 - 전에는 그림만 바꾸고 캡션은 그대로여서 사진과 어긋났다).
+  // 작성에 실패하면 옛 캡션을 두고 기존 안내문을 쓴다. 캡션 때문에 교체 자체를 실패시키지 않는다.
+  let newCaption: string | null = null;
+  if (deps.writeCaption && !/avif/i.test(mimeType)) {
+    try {
+      newCaption = await deps.writeCaption({ buffer, mimeType, sourcePage: candidate.sourcePage || "", sourceTitle: candidate.title ?? "", keyword: job.keyword, job });
+    } catch (error) {
+      console.warn(`⚠️ 캡션 작성 실패(옛 캡션 유지): ${error instanceof Error ? error.message : error}`);
+    }
+  }
+  const captionRewritten = newCaption !== null && newCaption.trim() !== "";
+
+  // 슬롯 갱신. prompt는 **유지**한다. 캡션(description)은 새로 쓴 것이 있으면 바꾸고, 없으면 옛 것을 둔다(뷰어 캡션 수정으로 고친다).
   const nextImage: ManuscriptImage = {
     ...(current ?? { index: request.index, description: "", prompt: null, fileName: "" }),
     index: request.index,
@@ -288,6 +307,7 @@ export async function applyImagePick(request: ImagePickRequest, deps: ApplyImage
     license: current?.license && current.provider === "web" && current.sourcePage === candidate.sourcePage ? current.license : "출처 확인 필요",
     fileName: fileNameFor(current?.fileName, request.index, mimeType, uploaded.extension),
     error: null,
+    ...(captionRewritten ? { description: newCaption!.trim() } : {}),
     // 교체된 바이트의 치수로 갈아 끼운다(2026-11-08). 못 읽으면 옛 치수를 남기지 않는다 - 틀린 치수는 없는 것보다 나쁘다.
     width: uploaded.width ?? null,
     height: uploaded.height ?? null,
@@ -302,6 +322,7 @@ export async function applyImagePick(request: ImagePickRequest, deps: ApplyImage
     candidateNumber: request.candidateNumber,
     status: "done",
     ...(alreadyPublished ? { alreadyPublished: true } : {}),
+    ...(deps.writeCaption ? { captionRewritten } : {}),
   };
 
   // DB(발행이 읽는 쪽)를 먼저, 뷰어 사본은 그 다음 - applyViewerEditRequest와 같은 순서 원칙.
@@ -316,7 +337,7 @@ export async function applyImagePick(request: ImagePickRequest, deps: ApplyImage
 
   // 알림은 **배포까지 끝난 뒤** 보낸다 - 알림을 보고 페이지를 열었을 때 이미 바뀐 그림이 보여야 한다.
   try {
-    await deps.notify(job, imagePickDoneMessage(job.keyword, request, alreadyPublished));
+    await deps.notify(job, imagePickDoneMessage(job.keyword, request, alreadyPublished, captionRewritten));
   } catch (error) {
     console.warn(`⚠️ 텔레그램 알림 실패(무시): ${error instanceof Error ? error.message : error}`);
   }
