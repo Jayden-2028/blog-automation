@@ -30,6 +30,11 @@ import { supabase } from "../../services/supabase/client.js";
 import { renderKoreaplainCardWebp } from "../images/renderKoreaplainCardWebp.js";
 import type { KoreaplainInfographicInput } from "../images/renderKoreaplainCardWebp.js";
 import type { ManuscriptImage } from "../manuscripts/manuscriptManifest.js";
+import {
+  DEFAULT_TARGET_PHOTOS,
+  countScenePhotos,
+  enrichSinglePostScenePhotos,
+} from "./enrichAllPhotosCli.js";
 
 const PILLARS = ["Arrival & Transit", "Everyday Korea", "Food & Ordering"] as const;
 
@@ -159,6 +164,7 @@ async function main() {
   };
 
   const missingImagePosts: typeof posts = [];
+  const underPhotoPosts: Array<{ post: (typeof posts)[number]; needed: number; existingDescriptions: string[] }> = [];
   const missingFaqPosts: typeof posts = [];
   let brokenImages = 0;
 
@@ -179,12 +185,18 @@ async function main() {
       }
     }
 
+    const { photoCount, existingDescriptions } = countScenePhotos(post.content ?? "");
+    if (photoCount < DEFAULT_TARGET_PHOTOS) {
+      underPhotoPosts.push({ post, needed: DEFAULT_TARGET_PHOTOS - photoCount, existingDescriptions });
+    }
+
     if (!(post.content ?? "").includes("FAQPage")) {
       missingFaqPosts.push(post);
     }
   }
 
   let healedImages = 0;
+  let healedPhotos = 0;
   let healedFaqs = 0;
 
   if (apply) {
@@ -240,7 +252,27 @@ async function main() {
       }
     }
 
-    // 2) FAQ JSON-LD 누락 포스트 자동 보강 (회당 최대 5편)
+    // 2) 실사 이미지 5장 미만 포스트 자동 보강 (회당 최대 3편)
+    if (imagesConfig.enabled && underPhotoPosts.length > 0) {
+      const baseDeps = defaultRehostDeps();
+      for (const item of underPhotoPosts.slice(0, 3)) {
+        const res = await enrichSinglePostScenePhotos({
+          post: item.post,
+          needed: item.needed,
+          existingDescriptions: item.existingDescriptions,
+          blogger,
+          imagesConfig,
+          baseDeps,
+          jobIdPrefix: "sh",
+        });
+        if (res.ok) {
+          item.post.content = res.nextHtml;
+          healedPhotos += 1;
+        }
+      }
+    }
+
+    // 3) FAQ JSON-LD 누락 포스트 자동 보강 (회당 최대 5편)
     for (const post of missingFaqPosts.slice(0, 5)) {
       const plain = parseHtml(post.content ?? "").text.replace(/\s+/g, " ").trim();
       const faqHtml = await generateFaqBlock(post.title, plain);
@@ -264,10 +296,11 @@ async function main() {
     ``,
     `<b>1. 블로그 현황 (LIVE ${posts.length}편)</b>`,
     `• Arrival &amp; Transit: ${pillarCounts["Arrival & Transit"]}편 | Everyday Korea: ${pillarCounts["Everyday Korea"]}편 | Food &amp; Ordering: ${pillarCounts["Food & Ordering"]}편`,
-    `• 깨진 이미지(404): ${brokenImages}건 | 이미지 누락: ${missingImagePosts.length}편 | FAQ JSON-LD 누락: ${missingFaqPosts.length}편`,
+    `• 깨진 이미지(404): ${brokenImages}건 | 이미지 누락: ${missingImagePosts.length}편 | 실사 부족(&lt;${DEFAULT_TARGET_PHOTOS}장): ${underPhotoPosts.length}편 | FAQ 누락: ${missingFaqPosts.length}편`,
     ``,
     `<b>2. 자동 복구 결과 (${apply ? "적용" : "dry-run"})</b>`,
-    `• 이미지 WebP 자동 보강: <b>${healedImages}편</b>`,
+    `• 인포그래픽 WebP 보강: <b>${healedImages}편</b>`,
+    `• 실사 이미지 5장 맞춤 보강: <b>${healedPhotos}편</b>`,
     `• FAQ + JSON-LD 자동 보강: <b>${healedFaqs}편</b>`,
     ``,
     `<b>3. GSC &amp; GA4 추이 (최근 집계)</b>`,
