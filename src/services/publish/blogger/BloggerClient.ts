@@ -310,17 +310,21 @@ export class BloggerClient {
     return { ok: true, json };
   }
 
-  /** 공개(live) 글 전부(posts.list, 페이지네이션 포함). 본문이 필요할 때만 fetchBodies. */
-  async listLivePosts(options: { fetchBodies?: boolean } = {}): Promise<{ ok: true; posts: BloggerListedPost[] } | { ok: false; error: string }> {
+  /** 상태별(live | draft | scheduled) 글 전부(posts.list, 페이지네이션 포함). non-live는 view=ADMIN 필수. */
+  async listPostsByStatus(
+    status: "live" | "draft" | "scheduled",
+    options: { fetchBodies?: boolean } = {}
+  ): Promise<{ ok: true; posts: BloggerListedPost[] } | { ok: false; error: string }> {
     const posts: BloggerListedPost[] = [];
     let pageToken = "";
     do {
       const query: Record<string, string> = {
-        status: "live",
+        status,
         maxResults: "50",
         fetchBodies: String(Boolean(options.fetchBodies)),
         fetchImages: "false",
       };
+      if (status !== "live") query.view = "ADMIN";
       if (pageToken) query.pageToken = pageToken;
       const res = await this.authed("GET", "/posts", query);
       if (!res.ok) return res;
@@ -342,6 +346,11 @@ export class BloggerClient {
       pageToken = typeof res.json.nextPageToken === "string" ? res.json.nextPageToken : "";
     } while (pageToken);
     return { ok: true, posts };
+  }
+
+  /** 공개(live) 글 전부(posts.list, 페이지네이션 포함). 본문이 필요할 때만 fetchBodies. */
+  async listLivePosts(options: { fetchBodies?: boolean } = {}): Promise<{ ok: true; posts: BloggerListedPost[] } | { ok: false; error: string }> {
+    return this.listPostsByStatus("live", options);
   }
 
   /** 글 하나(본문 포함). 갱신 뒤 저장된 본문을 다시 읽어 확인하는 데 쓴다. */
