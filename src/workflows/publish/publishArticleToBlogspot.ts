@@ -21,12 +21,19 @@
 //    변환 전에 substituteConfirmedImages로 마커를 실제 `![설명](url)`로 바꿔 넣는다. A/B 비교로
 //    후보가 2장이라 아직 사람이 고르지 않았으면(또는 전부 실패했으면) 마커를 그대로 둔다.
 
+import { parse as parseHtml } from "node-html-parser";
 import { koreaplainLabelsFor } from "../../config/koreaplainSeeds.js";
 import { loadKoreaplainImagesConfig } from "../../config/koreaplainImages.js";
 import { BLOGGER_CONFIG, BLOGSPOT_LABEL_BY_INTERNAL, KOREAPLAIN_BLOGGER_BLOG_ID, normalizeTkmUrl } from "../../config/publishTargets.js";
 import { trackOfJob } from "../../notifications/telegramTracks.js";
 import { defaultRehostDeps, rehostImagesToPages } from "../../services/images/rehostImagesToPages.js";
 import type { RehostResult } from "../../services/images/rehostImagesToPages.js";
+import { generateAndHostKoreaplainInfographic } from "../images/extractKoreaplainInfographicSpec.js";
+import {
+  buildKoreaplainInfographicFigureHtml,
+  insertKoreaplainInfographicHtml,
+} from "../images/renderKoreaplainCardWebp.js";
+import type { KoreaplainPillar } from "../images/renderKoreaplainCardWebp.js";
 import { ArticleJobRepository } from "../../repositories/ArticleJobRepository.js";
 import { BloggerClient } from "../../services/publish/blogger/BloggerClient.js";
 import type { BloggerPublishResult } from "../../services/publish/blogger/BloggerClient.js";
@@ -66,6 +73,40 @@ export const BLOGSPOT_PLATFORM = "blogspot";
 /** prepareManuscript.ts가 신규 생성 시 job.metadata.channelMeta.blogspot에 저장하는 형태. */
 type ChannelMetaEntry = { searchDescription: string | null; slug: string | null; tags: string[] };
 type ChannelMetaMap = Record<string, ChannelMetaEntry>;
+export type KoreaplainInfographicAsset = {
+  imageUrl: string;
+  altText: string;
+  caption: string;
+  variant?: string;
+};
+
+const KOREAPLAIN_PILLARS: readonly KoreaplainPillar[] = [
+  "Arrival & Transit",
+  "Everyday Korea",
+  "Food & Ordering",
+];
+
+function resolveInfographicPillar(labels: string[]): KoreaplainPillar {
+  for (const lbl of labels) {
+    if ((KOREAPLAIN_PILLARS as readonly string[]).includes(lbl)) {
+      return lbl as KoreaplainPillar;
+    }
+  }
+  return "Everyday Korea";
+}
+
+function readCachedInfographicAsset(metadata: Record<string, unknown> | null | undefined): KoreaplainInfographicAsset | null {
+  const raw = metadata?.infographicAsset;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.imageUrl !== "string" || !r.imageUrl.trim()) return null;
+  return {
+    imageUrl: r.imageUrl.trim(),
+    altText: typeof r.altText === "string" && r.altText.trim() ? r.altText.trim() : "Korea Plain Visual Guide",
+    caption: typeof r.caption === "string" && r.caption.trim() ? r.caption.trim() : "Korea Plain Quick Visual Guide",
+    ...(typeof r.variant === "string" ? { variant: r.variant } : {}),
+  };
+}
 
 const IN_PROGRESS_OR_DONE: readonly PublicationRow["status"][] = ["pending", "publishing", "published"];
 
@@ -144,6 +185,18 @@ export type PublishArticleToBlogspotOptions = {
    * 실패해도 발행 결과는 그대로 success다(결과는 job.metadata.bingSubmit에만 남는다).
    */
   bing?: { submitUrls: (siteUrl: string, urls: string[]) => Promise<BingSubmitResult> } | false;
+  /**
+   * Korea Plain 4:5 D+ 인포그래픽 자동 생성·업로드(2026-12-16). 테스트 주입 지점.
+   * false면 건너뛴다. 기본은 GEMINI_API_KEY와 KSCENE_IMAGES 설정이 모두 있을 때만 생성한다.
+   */
+  generateInfographic?:
+    | ((input: {
+        jobId: string;
+        title: string;
+        pillar: KoreaplainPillar;
+        plainText: string;
+      }) => Promise<KoreaplainInfographicAsset | null>)
+    | false;
 };
 
 export type BingSubmitRecord = {
@@ -333,6 +386,56 @@ export async function publishArticleToBlogspot(
    *  - 공개: **반드시 지운다.** 안 지우면 `[IMAGE: ... — 웹 검색]`이라는 글자가 독자에게 그대로
    *    보인다(convertArticleToHtml의 placeholder 경로가 <p>로 렌더한다).
    */
+  let cachedInfographicAsset: KoreaplainInfographicAsset | null = readCachedInfographicAsset(
+    job.metadata as Record<string, unknown> | null | undefined
+  );
+  const resolveInfographicAsset = async (
+    articleTitle: string,
+    html: string
+  ): Promise<KoreaplainInfographicAsset | null> => {
+    if (target.track !== KOREAPLAIN_TRACK || options.generateInfographic === false) return null;
+    if (cachedInfographicAsset) return cachedInfographicAsset;
+
+    const saveJobMetadata = options.saveJobMetadata ?? ((id, patch) => ArticleJobRepository.mergeMetadata(id, patch));
+    const plainText = parseHtml(html).text.replace(/\s+/g, " ").trim();
+    const pillar = resolveInfographicPillar(labels);
+
+    try {
+      let asset: KoreaplainInfographicAsset | null = null;
+      if (options.generateInfographic) {
+        asset = await options.generateInfographic({
+          jobId,
+          title: articleTitle,
+          pillar,
+          plainText,
+        });
+      } else {
+        const imagesConfig = loadKoreaplainImagesConfig();
+        if (imagesConfig.enabled && Boolean(process.env.GEMINI_API_KEY?.trim())) {
+          asset = await generateAndHostKoreaplainInfographic({
+            jobId,
+            title: articleTitle,
+            pillar,
+            plainText,
+            imagesConfig,
+          });
+        }
+      }
+      if (asset?.imageUrl) {
+        cachedInfographicAsset = asset;
+        await saveJobMetadata(jobId, { infographicAsset: asset }).catch((error) =>
+          console.warn(`⚠️ [publish] 인포그래픽 메타 저장 실패: ${error instanceof Error ? error.message : String(error)}`)
+        );
+        return asset;
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      console.warn(`⚠️ [publish] 4:5 인포그래픽 생성 실패(발행은 계속): ${msg}`);
+      imageWarnings.push(`4:5 인포그래픽 생성 실패: ${msg}`);
+    }
+    return null;
+  };
+
   const buildContentHtml = async (article: ArticleRow, draft: boolean): Promise<string> => {
     const confirmedImages = await resolveImages();
     const bodyWithImages = substituteConfirmedImages(splitTrailingHashtags(article.content ?? "").body, confirmedImages);
@@ -343,12 +446,17 @@ export async function publishArticleToBlogspot(
     for (const image of confirmedImages) {
       if (image.url && image.width && image.height) imageSizes[image.url] = { width: image.width, height: image.height };
     }
-    return convertArticleToHtml(draft ? bodyWithImages : manuscriptBodyWithoutImages(bodyWithImages), {
+    let html = convertArticleToHtml(draft ? bodyWithImages : manuscriptBodyWithoutImages(bodyWithImages), {
       ...(Object.keys(imageSizes).length > 0 ? { imageSizes } : {}),
       semanticHeadings: target.track === KOREAPLAIN_TRACK,
       // 로컬 콜아웃 박스(2026-10-30) - 사용설명서 트랙만. 다른 트랙 HTML은 바뀌지 않는다.
       localCallouts: target.track === KOREAPLAIN_TRACK,
     });
+    const infographic = await resolveInfographicAsset(article.title ?? job.keyword, html);
+    if (infographic) {
+      html = insertKoreaplainInfographicHtml(html, buildKoreaplainInfographicFigureHtml(infographic));
+    }
+    return html;
   };
 
   // 사용설명서: 본문에 Related 블록을 넣고(발행 전), 공개 뒤에는 All Guides 재생성 + 본문 마무리(finalizeTkmPost)를 한다.

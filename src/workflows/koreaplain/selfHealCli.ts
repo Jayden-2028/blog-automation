@@ -3,7 +3,7 @@
  *
  * 1) LIVE 포스트 전수 점검: 3대 필러 분포, 이미지 누락/404, FAQ JSON-LD 누락 탐지
  * 2) --apply 시 안전한 결함 자동 복구:
- *    - 이미지 누락 포스트 -> 자체 1600×900 WebP 카드 생성 + Pages(pages_deploy_lock) 배포 + 삽입
+ *    - 이미지 누락 포스트 -> 자체 4:5 D+ WebP 인포그래픽 자동 선택 + Pages(pages_deploy_lock) 배포 + 삽입
  *    - FAQPage JSON-LD 누락 포스트(회당 최대 5편) -> Gemini로 FAQ + JSON-LD 보강 후 패치
  * 3) 최근 7일 GSC(노출/클릭) + GA4(세션/조회수) 요약 + 애드센스 게이트 달성률 산출
  * 4) --notify 시 @KoreanManualBot 으로 최종 결과만 요약 리포트 발송
@@ -13,9 +13,6 @@
 
 import "dotenv/config";
 
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { parse as parseHtml } from "node-html-parser";
 
 import { loadKoreaplainImagesConfig } from "../../config/koreaplainImages.js";
@@ -23,13 +20,15 @@ import { KOREAPLAIN_TRACK } from "../../config/koreaplainTrack.js";
 import { KOREAPLAIN_BLOGGER_BLOG_ID } from "../../config/publishTargets.js";
 import { TelegramNotifier, escapeTelegramHtml } from "../../notifications/TelegramNotifier.js";
 import { resolveTrackCredentials } from "../../notifications/telegramTracks.js";
-import { defaultRehostDeps, rehostImagesToPages } from "../../services/images/rehostImagesToPages.js";
+import { defaultRehostDeps } from "../../services/images/rehostImagesToPages.js";
 import { runGeminiText } from "../../services/llm/runGeminiText.js";
 import { BloggerClient } from "../../services/publish/blogger/BloggerClient.js";
 import { supabase } from "../../services/supabase/client.js";
-import { renderKoreaplainCardWebp } from "../images/renderKoreaplainCardWebp.js";
-import type { KoreaplainInfographicInput } from "../images/renderKoreaplainCardWebp.js";
-import type { ManuscriptImage } from "../manuscripts/manuscriptManifest.js";
+import { generateAndHostKoreaplainInfographic } from "../images/extractKoreaplainInfographicSpec.js";
+import {
+  buildKoreaplainInfographicFigureHtml,
+  insertKoreaplainInfographicHtml,
+} from "../images/renderKoreaplainCardWebp.js";
 import {
   DEFAULT_TARGET_PHOTOS,
   countScenePhotos,
@@ -68,36 +67,6 @@ Rules:
   try {
     JSON.parse(match[1]);
     return cleaned;
-  } catch {
-    return null;
-  }
-}
-
-async function generateCardSpec(
-  title: string,
-  pillar: (typeof PILLARS)[number],
-  plainText: string
-): Promise<KoreaplainInfographicInput | null> {
-  const prompt = `Extract a concise 3-card comparison or step-summary infographic from this Korea Plain article.
-Title: ${title}
-Pillar: ${pillar}
-Article text:
-${plainText.slice(0, 4000)}
-
-Return ONLY valid JSON:
-{"title":"max 52 chars","subtitle":"max 75 chars","pill":"max 24 chars","cards":[{"tag":"2 words","title":"title","subtitle":"sub","rows":[["Label","Value"]],"tip":"short tip"}]}`;
-
-  const res = await runGeminiText({ prompt, temperature: 0.2 });
-  if (!res.ok) return null;
-  try {
-    const parsed = JSON.parse(res.output.replace(/^```(?:json)?\s*\n?/i, "").replace(/\n?```\s*$/, "").trim());
-    return {
-      pillar,
-      title: parsed.title || title.slice(0, 52),
-      subtitle: parsed.subtitle || "Practical Korea Plain summary",
-      pill: parsed.pill || pillar,
-      cards: parsed.cards ?? [],
-    };
   } catch {
     return null;
   }
@@ -200,55 +169,34 @@ async function main() {
   let healedFaqs = 0;
 
   if (apply) {
-    // 1) 이미지 누락 포스트 자동 WebP 보강
+    // 1) 이미지 누락 포스트 자동 4:5 WebP 인포그래픽 보강
     const imagesConfig = loadKoreaplainImagesConfig();
     if (imagesConfig.enabled && missingImagePosts.length > 0) {
       const baseDeps = defaultRehostDeps();
-      const tempDir = await mkdtemp(join(tmpdir(), "kp-heal-"));
-      try {
-        for (const post of missingImagePosts.slice(0, 5)) {
-          const pillar = (post.labels.find((l) => (PILLARS as readonly string[]).includes(l)) ??
-            "Everyday Korea") as (typeof PILLARS)[number];
-          const plain = parseHtml(post.content ?? "").text.replace(/\s+/g, " ").trim();
-          const spec = await generateCardSpec(post.title, pillar, plain);
-          if (!spec) continue;
-          const webp = await renderKoreaplainCardWebp(spec);
-          const localPath = join(tempDir, `${post.id}.webp`);
-          await writeFile(localPath, webp);
-
-          const manifestImg: ManuscriptImage = {
-            index: 1,
-            description: `${spec.title} — ${spec.subtitle}`,
-            prompt: spec.subtitle,
-            url: `file://${localPath}`,
-            provider: "koreaplain-card-webp",
-            fileName: `${post.id}.webp`,
-          };
-          const rehost = await rehostImagesToPages(
-            { jobId: `heal-${post.id.slice(-8)}`, images: [manifestImg], config: imagesConfig },
-            {
-              ...baseDeps,
-              fetchBytes: async (u: string) =>
-                u.startsWith("file://")
-                  ? { bytes: new Uint8Array(await readFile(u.slice(7))), contentType: "image/webp" }
-                  : baseDeps.fetchBytes(u),
-            }
-          );
-          const hostedUrl = rehost.images[0]?.url;
-          if (!rehost.complete || !hostedUrl || hostedUrl.startsWith("file://")) continue;
-
-          const figure = `<figure class="kp-infographic" style="margin:24px 0;text-align:center;"><img src="${hostedUrl}" alt="${spec.title}" width="1600" height="900" loading="lazy" style="max-width:100%;height:auto;border-radius:12px;border:1px solid #E2E8F0;" /></figure>`;
-          const html = post.content ?? "";
-          const idx = html.search(/<h2\b/i);
-          const nextHtml = idx !== -1 ? `${html.slice(0, idx)}${figure}\n${html.slice(idx)}` : `${figure}\n${html}`;
+      for (const post of missingImagePosts.slice(0, 5)) {
+        const pillar = (post.labels.find((l) => (PILLARS as readonly string[]).includes(l)) ??
+          "Everyday Korea") as (typeof PILLARS)[number];
+        const plain = parseHtml(post.content ?? "").text.replace(/\s+/g, " ").trim();
+        try {
+          const asset = await generateAndHostKoreaplainInfographic({
+            jobId: `heal-${post.id.slice(-8)}`,
+            title: post.title,
+            pillar,
+            plainText: plain,
+            imagesConfig,
+            rehostDeps: baseDeps,
+          });
+          if (!asset) continue;
+          const figure = buildKoreaplainInfographicFigureHtml(asset);
+          const nextHtml = insertKoreaplainInfographicHtml(post.content ?? "", figure);
           const patched = await blogger.patchPostContent(post.id, nextHtml);
           if (patched.ok) {
             post.content = nextHtml;
             healedImages += 1;
           }
+        } catch (err) {
+          console.warn(`⚠️ [self-heal] 인포그래픽 보강 실패 (${post.id}): ${err instanceof Error ? err.message : String(err)}`);
         }
-      } finally {
-        await rm(tempDir, { recursive: true, force: true });
       }
     }
 
