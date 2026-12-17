@@ -1,15 +1,27 @@
 import { supabase } from "../client.js";
 import type { KeywordRankingInsert, KeywordRankingRow } from "../../../types/database.js";
+import { toSupabaseRequestError } from "../supabaseRequestError.js";
 
 export async function createKeywordRankings(
   inputs: KeywordRankingInsert[]
 ): Promise<KeywordRankingRow[]> {
   if (inputs.length === 0) return [];
 
-  const { data, error } = await supabase.from("keyword_rankings").insert(inputs).select();
+  const { data, error, status } = await supabase.from("keyword_rankings").insert(inputs).select();
 
-  if (error) throw error;
+  if (error) throw toSupabaseRequestError(error, status, "keyword_rankings insert");
   return data ?? [];
+}
+
+/** 한 run에 저장된 순위 행 수. insert가 일시 오류로 실패했을 때 실제로 들어갔는지 확인하는 용도다. */
+export async function countKeywordRankingsByRun(runId: number): Promise<number> {
+  const { count, error, status } = await supabase
+    .from("keyword_rankings")
+    .select("id", { count: "exact", head: true })
+    .eq("run_id", runId);
+
+  if (error) throw toSupabaseRequestError(error, status, "keyword_rankings 조회");
+  return count ?? 0;
 }
 
 /**

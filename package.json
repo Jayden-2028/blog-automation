@@ -269,6 +269,7 @@
     "test:failure-notification": "tsx src/notifications/testNotifyPipelineFailure.ts",
     "test:workflow-failure-notify": "tsx src/notifications/testNotifyWorkflowFailure.ts",
     "test:telegram-retry": "tsx src/notifications/testTelegramRetry.ts",
+    "test:save-ranking-history": "tsx src/workflows/keyword-ranking/testSaveRankingHistory.ts",
     "test:cloud-fallback": "tsx src/jobs/lib/testWarnLocalFallback.ts",
     "test:single-instance-lock": "tsx src/jobs/lib/testSingleInstanceLock.ts",
     "test:heavy-pipeline-lock": "tsx src/jobs/lib/testHeavyPipelineLock.ts",
