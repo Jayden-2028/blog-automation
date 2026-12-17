@@ -132,6 +132,14 @@ const job: SchedulerJob = {
       throw new Error(message);
     }
 
+    // 결과 저장이 끝내 실패하면(재시도 후에도) run을 실패로 끝낸다(2026-12-17). 전에는 알림만 건너뛰고
+    // run은 초록색으로 끝나서, 실패 알림에는 "reason: unknown"만 적혔고 GitHub 목록에서도 정상으로 보였다.
+    if (!result.notification?.sent && result.saved && !result.saved.persisted) {
+      const message = `결과 저장 실패로 키워드 알림을 보내지 못했습니다 - ${result.saved.error ?? "원인 미상"}`;
+      await notifyPipelineFailure(message, result.stageLog);
+      throw new Error(message);
+    }
+
     if (!result.notification?.sent) {
       const reason = result.notification?.reason ?? "unknown";
       console.log(`\n⚠️ Telegram 미발송 (reason: ${reason})`);

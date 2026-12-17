@@ -1,5 +1,6 @@
 import { supabase } from "../client.js";
 import { isKeywordSelectionRunKind } from "../../../config/discoveryRunKinds.js";
+import { toSupabaseRequestError } from "../supabaseRequestError.js";
 import type {
   DiscoveryRunInsert,
   DiscoveryRunRow,
@@ -9,14 +10,35 @@ import type {
 export async function createDiscoveryRun(
   input: DiscoveryRunInsert
 ): Promise<DiscoveryRunRow> {
-  const { data, error } = await supabase
+  const { data, error, status } = await supabase
     .from("discovery_runs")
     .insert(input)
     .select()
     .single();
 
-  if (error) throw error;
+  // 상태 코드를 실어 던진다 - saveRankingHistory가 일시 오류(522 등)면 다시 시도한다(2026-12-17).
+  if (error) throw toSupabaseRequestError(error, status, "discovery_runs insert");
   return data;
+}
+
+/**
+ * 같은 시작 시각·source로 이미 들어간 run을 찾는다. insert가 일시 오류로 실패했을 때 **서버에는
+ * 실제로 들어갔는지** 확인하는 용도다(응답만 못 받은 경우 다시 insert하면 run이 둘이 된다).
+ */
+export async function findDiscoveryRunByStart(
+  startedAtIso: string,
+  source: string
+): Promise<DiscoveryRunRow | null> {
+  const { data, error, status } = await supabase
+    .from("discovery_runs")
+    .select("*")
+    .eq("started_at", startedAtIso)
+    .eq("source", source)
+    .order("id", { ascending: false })
+    .limit(1);
+
+  if (error) throw toSupabaseRequestError(error, status, "discovery_runs 조회");
+  return data?.[0] ?? null;
 }
 
 export async function getDiscoveryRunById(id: number): Promise<DiscoveryRunRow | null> {
@@ -34,14 +56,14 @@ export async function updateDiscoveryRun(
   id: number,
   patch: DiscoveryRunUpdate
 ): Promise<DiscoveryRunRow> {
-  const { data, error } = await supabase
+  const { data, error, status } = await supabase
     .from("discovery_runs")
     .update(patch)
     .eq("id", id)
     .select()
     .single();
 
-  if (error) throw error;
+  if (error) throw toSupabaseRequestError(error, status, "discovery_runs update");
   return data;
 }
 
