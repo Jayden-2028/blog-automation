@@ -69,6 +69,7 @@ import {
   KOREAPLAIN_DEFAULT_LABEL,
   KOREAPLAIN_LABEL_BY_SEED,
   KOREAPLAIN_LABELS,
+  KOREAPLAIN_PILLAR_BY_SEED,
   KOREAPLAIN_SUBLABEL_BY_SEED,
   KOREAPLAIN_TOPIC_MODE,
   type KoreaplainFoodSubLabel,
@@ -430,7 +431,7 @@ export function passesFoodTopicRules(topic: string): boolean {
 export function pickSeedsForDay(seeds: readonly KoreaplainSeed[], dayIndex: number, count: number): KoreaplainSeed[] {
   const byLabel = new Map<string, KoreaplainSeed[]>();
   for (const seed of seeds) {
-    const key = seed.subLabel ?? seed.label;
+    const key = seed.pillarLabel ?? seed.subLabel ?? seed.label;
     byLabel.set(key, [...(byLabel.get(key) ?? []), seed]);
   }
   // 상위 라벨 순서(KOREAPLAIN_LABELS) → 같은 상위 라벨 안에서는 처음 나온 순서. 이전 시드는 예전과 같은 순서가 된다.
@@ -841,6 +842,6 @@ export function toRankedKeywords(selected: readonly (TopicCandidate & { score: T
     relatedCount: item.hits,
     sources: (item.redditHits ?? 0) > 0 ? ["google_autocomplete", "reddit"] : ["google_autocomplete"],
     latestPublishedAt: null,
-    reason: `${item.label}${item.subLabel ? ` › ${item.subLabel}` : ""} · 자동완성 ${item.bestPosition + 1}번째 · ${item.hits}회 관찰${(item.redditHits ?? 0) > 0 ? ` · 레딧 질문 ${item.redditHits}건` : ""}${item.score.localEdge > 0 ? (item.score.mode === "food" ? " · 향토·로컬 +15" : " · 로컬 우위 +15") : ""}${item.score.operational > 0 ? " · 운영 정보 +15" : ""}${item.score.foodAngle > 0 ? " · 음식 각도 +15" : ""}${item.score.saturation > 0 ? (item.score.mode === "food" ? " · 초포화 음식 -10" : " · 관광 포화 -10") : ""}${item.score.meaningSaturation > 0 ? " · 의미 포화 -10" : ""}`,
+    reason: `${KOREAPLAIN_PILLAR_BY_SEED[item.seed] ?? item.label}${item.subLabel ? ` › ${item.subLabel}` : ""} · 자동완성 ${item.bestPosition + 1}번째 · ${item.hits}회 관찰${(item.redditHits ?? 0) > 0 ? ` · 레딧 질문 ${item.redditHits}건` : ""}${item.score.localEdge > 0 ? (item.score.mode === "food" ? " · 향토·로컬 +15" : " · 로컬 우위 +15") : ""}${item.score.operational > 0 ? " · 운영 정보 +15" : ""}${item.score.foodAngle > 0 ? " · 음식 각도 +15" : ""}${item.score.saturation > 0 ? (item.score.mode === "food" ? " · 초포화 음식 -10" : " · 관광 포화 -10") : ""}${item.score.meaningSaturation > 0 ? " · 의미 포화 -10" : ""}`,
   }));
 }

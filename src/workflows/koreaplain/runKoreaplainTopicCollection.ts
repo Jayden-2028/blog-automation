@@ -8,6 +8,7 @@
 // 실패로 끝낸다(watchdog이 전날분 run을 확인하므로 조용히 completed로 남기지 않는다).
 
 import {
+  KOREAPLAIN_ADSENSE_PILLAR_SEEDS,
   KOREAPLAIN_FOOD_SEEDS,
   KOREAPLAIN_LABEL_BY_SEED,
   KOREAPLAIN_LEGACY_SEEDS,
@@ -256,8 +257,9 @@ export async function runKoreaplainTopicCollection(
     return runFoodDishCollection(options, { now, dayIndex, log, delayMs, fetchSuggestions, loadExisting, save, notify });
   }
 
-  // 1) 시드 선정 + (선택) 급상승 한국 관련어를 K-Wave Context 시드로 보강(생활 모드만 - 음식 모드는 위에서 갈라졌다)
-  const activeSeeds = options.seeds ?? KOREAPLAIN_LEGACY_SEEDS;
+  // 1) 시드 선정 + (선택) 급상승 한국 관련어를 K-Wave Context 시드로 보강(legacy 모드만 - adsense_pillars/food 모드는 K-pop 혼입 방지)
+  const activeSeeds =
+    options.seeds ?? (mode === "adsense_pillars" ? KOREAPLAIN_ADSENSE_PILLAR_SEEDS : KOREAPLAIN_LEGACY_SEEDS);
   const baseSeeds = pickSeedsForDay(activeSeeds, dayIndex, options.seedsPerRun ?? KOREAPLAIN_TOPIC_CONFIG.seedsPerRun);
   const labelBySeed: Record<string, KoreaplainLabel> = { ...KOREAPLAIN_LABEL_BY_SEED };
   const subLabelBySeed: Record<string, KoreaplainFoodSubLabel> = { ...KOREAPLAIN_SUBLABEL_BY_SEED };
@@ -267,7 +269,7 @@ export async function runKoreaplainTopicCollection(
   }
 
   const trendSeeds: string[] = [];
-  {
+  if (mode !== "adsense_pillars") {
     try {
       const terms = await fetchTrendTerms();
       for (const term of terms) {
@@ -396,7 +398,7 @@ export async function runKoreaplainTopicCollection(
     startedAt: now,
     seedQueries,
     source: "google_autocomplete",
-    metadata: { kind: KOREAPLAIN_JOB_KIND, track: "kscene", reddit },
+    metadata: { kind: KOREAPLAIN_JOB_KIND, track: "kscene", mode, reddit },
     candidatesCount: candidates.length,
     clustersCount: selected.length,
     errorCount: failedSeeds.length,
@@ -411,7 +413,10 @@ export async function runKoreaplainTopicCollection(
     track: "kscene",
     runId: saved.runId,
     topN: selected.length,
-    headerTitle: "🌏 <b>사용설명서 주제 제안</b>",
+    headerTitle:
+      mode === "adsense_pillars"
+        ? "🌏 <b>Korea Plain 주제 제안 (안티그래비티 3대 필러)</b>"
+        : "🌏 <b>사용설명서 주제 제안</b>",
     evergreen: true,
     ...(notes.length > 0 ? { headerNote: notes.join("\n") } : {}),
   });

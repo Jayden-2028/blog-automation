@@ -47,6 +47,7 @@ import type { RunHeadlessClaudeResult } from "../../services/llm/runHeadlessClau
 import { runGeminiText } from "../../services/llm/runGeminiText.js";
 import { isKoreaplainGeminiWritingEnabled } from "../../config/koreaplainWriting.js";
 import { KOREAPLAIN_TRACK } from "../../config/koreaplainTrack.js";
+import { trackOfJob } from "../../notifications/telegramTracks.js";
 import { enforceWritingRules } from "./enforceWritingRules.js";
 import { runGeminiResearch } from "../../services/llm/runGeminiResearch.js";
 import { runCodexResearch } from "../../services/llm/runCodexResearch.js";
@@ -966,6 +967,7 @@ async function runWritingStageInner(
   // 메시지에 붙이려고 밖에 둔다(2026-09-15) - 민감한 실제 사건 소재에서 writer가 마커 형식 대신
   // 확인 요청/거부성 텍스트로 응답하는 경우가 있는데, 그동안은 이 내용이 완전히 유실됐다.
   let rawOutput: string | null = null;
+  let usedKoreaplainGemini = false;
 
   // G2 모드(writer 3단계): 제미나이 문장은 그대로 두고 형식만 맞춘 draft 파일을 만든다. 메타 JSON이 두 번 깨지면
   // Claude 집필로 넘긴다(claude-fallback:meta). 브리프 재작성·writer 호출·최근 draft 재사용을 모두 건너뛴다.
@@ -1025,10 +1027,13 @@ async function runWritingStageInner(
       today,
       brief,
     });
+    const isKoreaplainJob = job.category === KOREAPLAIN_TRACK || trackOfJob(job) === KOREAPLAIN_TRACK;
     const runWriter =
       options.runWriter ??
       (async (p: string, outPath: string) => {
-        if (job.category === KOREAPLAIN_TRACK && isKoreaplainGeminiWritingEnabled()) {
+        if (isKoreaplainJob && isKoreaplainGeminiWritingEnabled()) {
+          usedKoreaplainGemini = true;
+          console.log("▶ [writing] Korea Plain Gemini 집필 모드 실행");
           const researchBody = await defaultReadResearchFile(researchPath);
           const fullPrompt =
             `${p}\n\n` +
@@ -1132,7 +1137,11 @@ async function runWritingStageInner(
     title,
     content,
     status: "review",
-    ai_model: isG2 ? `${g2Model}(G2 + Codex 사실 검수)` : "claude-headless(writer.md+rules/humanize.md 자체 윤문)",
+    ai_model: isG2
+      ? `${g2Model}(G2 + Codex 사실 검수)`
+      : usedKoreaplainGemini
+        ? "gemini-api(koreaplain-adsense)"
+        : "claude-headless(writer.md+rules/humanize.md 자체 윤문)",
   });
 
   // 생성된 이미지를 images 테이블에 기록한다(article.id가 생긴 뒤에만 가능하다).
