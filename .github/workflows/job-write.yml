@@ -106,6 +106,8 @@ jobs:
           KSCENE_TELEGRAM_BOT_TOKEN: ${{ secrets.KSCENE_TELEGRAM_BOT_TOKEN }}
           KSCENE_TELEGRAM_CHAT_ID: ${{ secrets.KSCENE_TELEGRAM_CHAT_ID }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          KOREAPLAIN_WRITING_PROVIDER: ${{ vars.KOREAPLAIN_WRITING_PROVIDER }}
           NAVER_CLIENT_ID: ${{ secrets.NAVER_CLIENT_ID }}
           NAVER_CLIENT_SECRET: ${{ secrets.NAVER_CLIENT_SECRET }}
           # 단계 통합(PIPELINE-MERGE-2026-10.md §2): 미설정·빈 값이면 켜짐(초안 승인 생략). 옛 2단계 흐름으로 되돌리려면

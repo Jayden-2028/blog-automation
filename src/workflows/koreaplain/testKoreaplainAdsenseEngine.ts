@@ -18,6 +18,9 @@ import { normalizeKoreaplainInfographicSpec } from "../images/extractKoreaplainI
 import { isUsableKoreaplainCandidate, koreaplainSourceMode } from "../images/koreaplainImageSources.js";
 import { buildKoreaplainCardHtml, renderKoreaplainCardWebp } from "../images/renderKoreaplainCardWebp.js";
 import type { KoreaplainInfographicInput } from "../images/renderKoreaplainCardWebp.js";
+import { generateKeywordSummaries } from "../keyword-notification/generateKeywordSummaries.js";
+import { pickSeedsForDay } from "./koreaplainTopics.js";
+import { runKoreaplainTopicCollection } from "./runKoreaplainTopicCollection.js";
 
 async function main() {
   // 1. 3대 필러 시드 검증
@@ -196,6 +199,82 @@ async function main() {
     assert(webp.length > 10000, `${sample.variant} WebP size ${webp.length} > 10KB`);
     console.log(`  ✅ Playwright 1080×1350 WebP [${sample.variant}] 검증 (${(webp.length / 1024).toFixed(1)} KB)`);
   }
+
+  // 6. pickSeedsForDay 3대 필러 균등 분배 검증
+  const picked15 = pickSeedsForDay(KOREAPLAIN_ADSENSE_PILLAR_SEEDS, 0, 15);
+  assert.equal(picked15.length, 15);
+  const pillarCounts = new Map<string, number>();
+  for (const seed of picked15) {
+    const key = seed.pillarLabel ?? "missing";
+    pillarCounts.set(key, (pillarCounts.get(key) ?? 0) + 1);
+  }
+  assert.equal(pillarCounts.get("Arrival & Transit"), 5);
+  assert.equal(pillarCounts.get("Everyday Korea"), 5);
+  assert.equal(pillarCounts.get("Food & Ordering"), 5);
+  console.log("  ✅ pickSeedsForDay(KOREAPLAIN_ADSENSE_PILLAR_SEEDS, 0, 15) 3대 필러 각 5개 균등 분배 검증");
+
+  // 7. adsense_pillars 수집 모드 격리 검증 (3대 필러 시드 전용 + K-Wave 트렌드 혼입 차단)
+  const pillarSeedSet = new Set(KOREAPLAIN_ADSENSE_PILLAR_SEEDS.map((s) => s.query));
+  const dryResult = await runKoreaplainTopicCollection({
+    mode: "adsense_pillars",
+    dryRun: true,
+    delayMs: 0,
+    redditEnabled: false,
+    seedsPerRun: 6,
+    topicsPerRun: 3,
+    fetchTrendTerms: async () => ["blackpink world tour", "squid game season 3"],
+    fetchSuggestions: async (q) => [`how to ${q} guide`, `${q} cost in korea`],
+    loadExistingTopics: async () => [],
+    log: () => {},
+  });
+  assert.equal(dryResult.status, "dry_run");
+  assert.equal(dryResult.trendSeeds.length, 0, "adsense_pillars 모드에서 K-Wave 트렌드 시드 혼입 금지");
+  assert(dryResult.seedsUsed.length > 0 && dryResult.seedsUsed.every((s) => pillarSeedSet.has(s)), "모든 시드가 3대 필러 시드 소속");
+  console.log("  ✅ runKoreaplainTopicCollection(adsense_pillars) 시드 격리·트렌드 차단 검증");
+
+  // 8. generateKeywordSummaries Korea Plain Gemini 우선 + 다른 트랙 Claude 유지 검증
+  let geminiCalls = 0;
+  let claudeCalls = 0;
+  const kpSummaries = await generateKeywordSummaries(
+    [
+      { keyword: "incheon airport to seoul", headline: null, seedQuery: "incheon airport to seoul", category: "kscene" },
+      { keyword: "korean trash bag colors", headline: null, seedQuery: "korean trash bag colors", category: "kscene" },
+    ],
+    {
+      env: { GEMINI_API_KEY: "test-key" },
+      runGemini: async () => {
+        geminiCalls += 1;
+        return { ok: true, output: "인천공항에서 서울 시내 이동 방법\n한국 종량제 쓰레기 봉투 색상 정리", durationMs: 1, model: "gemini" };
+      },
+      runClaude: async () => {
+        claudeCalls += 1;
+        return { ok: true, output: "unused\nunused", durationMs: 1 };
+      },
+    }
+  );
+  assert.equal(geminiCalls, 1, "kscene + GEMINI_API_KEY면 Gemini 호출");
+  assert.equal(claudeCalls, 0, "kscene Gemini 성공 시 Claude 미호출");
+  assert.equal(kpSummaries.length, 2);
+
+  let entGeminiCalls = 0;
+  let entClaudeCalls = 0;
+  await generateKeywordSummaries(
+    [{ keyword: "김철수 컴백", headline: null, seedQuery: null, category: "entertainment" }],
+    {
+      env: { GEMINI_API_KEY: "test-key" },
+      runGemini: async () => {
+        entGeminiCalls += 1;
+        return { ok: true, output: "unused", durationMs: 1, model: "gemini" };
+      },
+      runClaude: async () => {
+        entClaudeCalls += 1;
+        return { ok: true, output: "가수 김철수 신곡 발표 예정", durationMs: 1 };
+      },
+    }
+  );
+  assert.equal(entGeminiCalls, 0, "비-kscene 트랙은 Gemini 미호출");
+  assert.equal(entClaudeCalls, 1, "비-kscene 트랙은 기존 Claude 유지");
+  console.log("  ✅ generateKeywordSummaries(kscene -> Gemini, 타 트랙 -> Claude) 분기 검증");
 
   console.log("\n✅ testKoreaplainAdsenseEngine 전체 통과");
 }
