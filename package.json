@@ -336,6 +336,7 @@
     "test:naver-content-url": "tsx src/config/testNaverContentUrl.ts",
     "test:image-search-pools": "tsx src/workflows/images/testImageSearchPools.ts",
     "test:kinolights": "tsx src/workflows/images/testKinolightsStills.ts",
+    "test:kinolights-poster-guard": "tsx src/workflows/images/testKinolightsPosterGuard.ts",
     "test:youtube-frames": "tsx src/workflows/images/testYoutubeTrailerFrames.ts",
     "test:image-plan": "tsx src/workflows/images/testPlanImageSlots.ts",
     "test:caption-wiring": "tsx src/workflows/images/testCaptionWiring.ts",
