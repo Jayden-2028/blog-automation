@@ -19,6 +19,7 @@ import { isUsableKoreaplainCandidate, koreaplainSourceMode } from "../images/kor
 import { buildKoreaplainCardHtml, renderKoreaplainCardWebp } from "../images/renderKoreaplainCardWebp.js";
 import type { KoreaplainInfographicInput } from "../images/renderKoreaplainCardWebp.js";
 import { generateKeywordSummaries } from "../keyword-notification/generateKeywordSummaries.js";
+import { loadKoreaplainGeminiSpecBundle, runKoreaplainGeminiWriter } from "../writing/runArticleJob.js";
 import { pickSeedsForDay } from "./koreaplainTopics.js";
 import { runKoreaplainTopicCollection } from "./runKoreaplainTopicCollection.js";
 
@@ -275,6 +276,76 @@ async function main() {
   assert.equal(entGeminiCalls, 0, "비-kscene 트랙은 Gemini 미호출");
   assert.equal(entClaudeCalls, 1, "비-kscene 트랙은 기존 Claude 유지");
   console.log("  ✅ generateKeywordSummaries(kscene -> Gemini, 타 트랙 -> Claude) 분기 검증");
+
+  // 9. Korea Plain Gemini 규격 인라인 로더 & 이미지 마커 검증·자동 재시도
+  const specBundle = await loadKoreaplainGeminiSpecBundle();
+  assert(specBundle.includes("prompts/writing/style/koreaplain.md"), "specBundle에 koreaplain.md 포함");
+  assert(specBundle.includes("prompts/writing/rules/images.md"), "specBundle에 images.md 포함");
+
+  const validDraftWith5Markers = [
+    "---",
+    'keyword: "korea electrical adaptor"',
+    'title: "한국 여행 어댑터 가이드"',
+    "---",
+    "",
+    "**전압과 플러그 규격**",
+    "한국은 220V 60Hz Type C/F를 사용합니다.",
+    "",
+    "[IMAGE: 한국 2구 콘센트 모습 — AI 생성]",
+    "[IMAGE PROMPT: A photorealistic photograph of a Korean wall outlet, no text, no letters. 16:9]",
+    "",
+    "[IMAGE: 여행용 멀티 어댑터 — AI 생성]",
+    "[IMAGE PROMPT: A photorealistic photograph of a travel plug adapter on a table in Korea, no text, no letters. 16:9]",
+    "",
+    "[IMAGE: 인천공항 편의점 어댑터 진열대 — AI 생성]",
+    "[IMAGE PROMPT: A photorealistic photograph of a convenience store shelf in Korea, no text, no letters. 16:9]",
+    "",
+    "[IMAGE: 호텔 책상 위 충전기 — AI 생성]",
+    "[IMAGE PROMPT: A photorealistic photograph of a charger on a hotel desk in Seoul, no text, no letters. 16:9]",
+    "",
+    "[IMAGE: 다이소 여행 코너 소품 — AI 생성]",
+    "[IMAGE PROMPT: A photorealistic photograph of travel gear inside a Korean shop, no text, no letters. 16:9]",
+  ].join("\n");
+
+  const zeroMarkerDraft = "---\nkeyword: \"test\"\ntitle: \"제목\"\n---\n\n**본문**\n마커가 전혀 없습니다.";
+
+  let retryAttempt = 0;
+  const retryRes = await runKoreaplainGeminiWriter({
+    basePrompt: "base prompt",
+    researchBody: "research body",
+    specBundle,
+    timeoutMs: 1000,
+    runGemini: async () => {
+      retryAttempt += 1;
+      return {
+        ok: true,
+        output: retryAttempt === 1 ? zeroMarkerDraft : validDraftWith5Markers,
+        durationMs: 1,
+        model: "gemini",
+      };
+    },
+  });
+  assert.equal(retryRes.ok, true, "1차 0마커 -> 2차 5쌍 시 성공");
+  if (retryRes.ok) {
+    assert.equal(retryRes.attempts, 2);
+    assert.equal(retryRes.markerCount, 5);
+    assert.equal(retryRes.promptCount, 5);
+  }
+
+  let failAttempts = 0;
+  const blockedRes = await runKoreaplainGeminiWriter({
+    basePrompt: "base prompt",
+    researchBody: "research body",
+    specBundle,
+    timeoutMs: 1000,
+    runGemini: async () => {
+      failAttempts += 1;
+      return { ok: true, output: zeroMarkerDraft, durationMs: 1, model: "gemini" };
+    },
+  });
+  assert.equal(blockedRes.ok, false, "1·2차 모두 0마커면 실패 처리(차단)");
+  assert.equal(failAttempts, 2);
+  console.log("  ✅ loadKoreaplainGeminiSpecBundle 및 runKoreaplainGeminiWriter 마커 검증·자동 재시도·차단 검증");
 
   console.log("\n✅ testKoreaplainAdsenseEngine 전체 통과");
 }
