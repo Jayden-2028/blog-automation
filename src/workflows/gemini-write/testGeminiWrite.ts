@@ -9,7 +9,7 @@ import type { ArticleJobRow } from "../../types/database.js";
 import { parseManuscriptBlocks } from "../manuscripts/parseManuscriptBlocks.js";
 import { dispatchWriterTrial } from "../writer-trial/dispatchWriterTrial.js";
 import type { FactReview } from "../writer-trial/writerTrialTypes.js";
-import { buildTrialWritePrompt, lengthInstruction, trialInstruction } from "../writer-trial/writerTrialPrompts.js";
+import { OPERATIONAL_TITLE_RULE, buildTrialWritePrompt, lengthInstruction, trialInstruction } from "../writer-trial/writerTrialPrompts.js";
 import { countImageMarkers } from "../writing/runArticleJob.js";
 import { parseDraftFile } from "../writing/parseDraftFile.js";
 import { attemptG2Draft } from "./attemptG2Draft.js";
@@ -205,7 +205,8 @@ async function main(): Promise<void> {
     const base = buildTrialWritePrompt({ kind: "entertainment", topic: "가", researchNotes: "n", operationalResearch: "o" });
     const withLen = buildTrialWritePrompt({ kind: "entertainment", topic: "가", researchNotes: "n", operationalResearch: "o", targetChars: 4500 });
     const diff = withLen.split("\n").filter((l) => !base.split("\n").includes(l));
-    assert((diff.length as number) === 2 && diff[0].endsWith(lengthInstruction(4500)) && diff[1] === "글의 구성과 어조는 네가 판단해서 정한다.", `목표가 있을 때 달라지는 줄은 지시문·판단 문장 둘뿐이다: ${JSON.stringify(diff)}`);
+    assert((diff.length as number) === 3 && diff[0].endsWith(lengthInstruction(4500)) && diff[1] === "글의 구성과 어조는 네가 판단해서 정한다." && diff[2] === OPERATIONAL_TITLE_RULE, `목표가 있을 때 달라지는 줄은 지시문·판단 문장·제목 한 줄 셋뿐이다: ${JSON.stringify(diff)}`);
+    assert(!base.includes("후킹라인"), "시험(분량 목표 없음) 프롬프트에는 제목 한 줄이 없다");
     console.log("✅ 분량 한 줄(목표 없으면 블라인드 때와 같다)");
   }
 
