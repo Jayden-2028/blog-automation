@@ -45,7 +45,12 @@ import type { ImageCandidate, SearchImages } from "./searchNaverImages.js";
 import { ImageDeduper } from "./imageFingerprint.js";
 import { describeSearchPools, expandQueriesForPools } from "./imageSearchPools.js";
 import { collectPersonWorkStills, personNameOf } from "./kinolightsPersonStills.js";
-import { searchKinolightsStills } from "./searchKinolightsStills.js";
+import {
+  dropForeignKinolightsPosters,
+  type FetchKinolightsPage,
+  type KinolightsPosterCache,
+} from "./kinolightsPosterGuard.js";
+import { defaultFetchPage, searchKinolightsStills } from "./searchKinolightsStills.js";
 import { searchNaverImages } from "./searchNaverImages.js";
 import { groupShotsAllowed } from "../../config/imageGroupShots.js";
 
@@ -350,6 +355,12 @@ export type CollectWebImagesOptions = {
    * false를 직접 주면 이 경로만 끄고 옛 job 키워드 경로로 돌아간다(테스트용).
    */
   collectPersonStills?: false | typeof collectPersonWorkStills;
+  /**
+   * 키노라이츠 작품 페이지에서 온 포스터 후보가 그 작품 포스터인지 대조할 때 페이지를 읽는 함수(2026-12-23,
+   * kinolightsPosterGuard.ts). 기본은 키노라이츠 수집기와 같은 모바일 fetch. `searchKinolights: false`(외부 HTTP
+   * 금지)면 따로 주지 않는 한 이 검사도 건너뛴다. false면 검사하지 않는다.
+   */
+  kinolightsPosterPage?: false | FetchKinolightsPage;
   /** referer는 그 이미지가 실린 페이지다 - 핫링크 차단을 넘기려면 필요하다(실측: 403 3건). */
   fetchImage?: (input: {
     url: string;
@@ -1018,6 +1029,14 @@ export async function collectWebImages(
   const chooseImage = options.chooseImage ?? defaultChooseImage;
   const verify = options.verify ?? true;
   const failures: string[] = [];
+  // 키노라이츠 포스터 대조(2026-12-23). 외부 HTTP를 끈 호출(searchKinolights: false)에서는 기본으로 꺼진다.
+  const kinolightsPosterPage =
+    options.kinolightsPosterPage !== undefined
+      ? options.kinolightsPosterPage
+      : options.searchKinolights === false
+        ? false
+        : defaultFetchPage;
+  const kinolightsPosterCache: KinolightsPosterCache = new Map();
 
   // koreaplain 트랙은 쓸 수 없는 출처의 후보를 버린다(koreaplainImageSources.ts). 2026-11-25부터 기본(`open`)은 **언론사만**
   // 버리고(엔터와 같은 웹 검색), `KOREAPLAIN_IMAGE_SOURCES=whitelist`면 2026-11-10의 공공·공식 화이트리스트 밖을 전부 버린다.
@@ -1318,15 +1337,30 @@ export async function collectWebImages(
     const allowedCandidates = dropDisallowed(unfilteredCandidates, (c) => c);
     // koreaplain 실제 사진은 톤 보정(크롭·색 보정)을 거친다(2026-11-25, photoGrade.ts). **변경 금지 라이선스(CC BY-ND·공공누리
     // 제3·4유형)는 보정 대신 제외한다** - 고친 사진을 싣는 것 자체가 위반이다. 1순위의 분류(`cc_nd`)와 후보별 라이선스 문구로 본다.
-    const rawCandidates = enforceSources
+    const ndFilteredCandidates = enforceSources
       ? allowedCandidates.filter(
           (c) => !isNoDerivativesLicense(c.license, c.imageUrl === result.imageUrl ? result.reusePermission : undefined)
         )
       : allowedCandidates;
-    if (rawCandidates.length < allowedCandidates.length) {
+    if (ndFilteredCandidates.length < allowedCandidates.length) {
       failures.push(
-        `[자리 ${slot.index}] ℹ️ 변경 금지(ND) 라이선스 후보 ${allowedCandidates.length - rawCandidates.length}장을 뺐습니다(톤 보정을 할 수 없는 사진).`
+        `[자리 ${slot.index}] ℹ️ 변경 금지(ND) 라이선스 후보 ${allowedCandidates.length - ndFilteredCandidates.length}장을 뺐습니다(톤 보정을 할 수 없는 사진).`
       );
+    }
+    // 키노라이츠 작품 페이지 옆 목록의 **다른 작품 포스터**를 뺀다(2026-12-23 「사랑이 온다」 사고, kinolightsPosterGuard.ts).
+    let rawCandidates = ndFilteredCandidates;
+    if (kinolightsPosterPage) {
+      const guarded = await dropForeignKinolightsPosters(ndFilteredCandidates, kinolightsPosterPage, kinolightsPosterCache);
+      rawCandidates = guarded.kept;
+      if (guarded.dropped.length > 0) {
+        failures.push(
+          `[자리 ${slot.index}] ℹ️ 키노라이츠 작품 페이지(${[...new Set(guarded.dropped.map((d) => d.workKey))].join(", ")})의 대표 포스터가 아닌 포스터 후보 ${guarded.dropped.length}장을 뺐습니다(옆 목록의 다른 작품 포스터).`
+        );
+      }
+    }
+    if (rawCandidates.length === 0 && ndFilteredCandidates.length > 0) {
+      failures.push(`[자리 ${slot.index}] 후보가 모두 다른 작품 포스터라 비웠습니다.`);
+      return null;
     }
     if (enforceSources && rawCandidates.length === 0) {
       // 후보가 전부 허용 밖이었다. 아래의 "후보 N장을 모두 써봤지만" 문구는 내려받기를 시도한 경우의
