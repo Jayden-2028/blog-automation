@@ -28,6 +28,14 @@ const RESEARCH_TAIL = "필요한 자료를 직접 판단해 조사하고 정리�
 const OUTPUT_CONTRACT =
   "출력 형식은 이것만 지켜라. 첫 줄은 `# 제목`이고, 그 아래부터 마크다운 본문이다. 그 밖의 설명이나 인사말은 붙이지 마라.";
 
+/**
+ * 운영 집필(writer 3단계)의 제목 한 줄(2026-12-23 사용자 지시: "명대사, 총정리, 화제 이슈, 이슈 등처럼 주제 키워드 나열
+ * 말고 후킹라인으로"). 위 지시문의 항목 나열("…출연자, 화제, 이슈 총 정리")을 제미나이가 제목 꼬리에 그대로 옮겨 적어
+ * 12/13~12/22 엔터·인물 제목 8건이 전부 "…·출연자·이슈 총정리"로 끝났다. 시험(G1·G2 블라인드)에는 넣지 않는다.
+ */
+export const OPERATIONAL_TITLE_RULE =
+  "제목은 주제 요청에 적힌 항목(새 소식, 이전 내용, 출연자, 화제, 이슈, 총정리, 명대사 같은 말)을 나열하지 마라. 이 글에서 독자가 가장 궁금해할 한 지점을 짚어, 눌러 보고 싶어지는 후킹라인 한 문장으로 써라.";
+
 /** G1 호출 1: 자체 조사. */
 export function buildG1ResearchPrompt(kind: WriterTrialKind, topic: string): string {
   return [`네이버 블로그 글을 쓰려 한다. 주제 요청은 다음과 같다.`, trialInstruction(kind, topic), RESEARCH_TAIL].join("\n");
@@ -77,6 +85,8 @@ export function buildTrialWritePrompt(input: {
     input.targetChars ? "글의 구성과 어조는 네가 판단해서 정한다." : "글의 구성, 분량, 어조는 네가 판단해서 정한다.",
     "",
     OUTPUT_CONTRACT,
+    // 운영 집필만 제목 한 줄을 더한다(OPERATIONAL_TITLE_RULE). 분량 목표 유무가 운영/시험을 가른다(위 targetChars).
+    ...(input.targetChars ? [OPERATIONAL_TITLE_RULE] : []),
     ...exampleBlock(input.kind, input.examples ?? []),
     "",
     ...materials,
