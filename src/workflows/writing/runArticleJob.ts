@@ -24,7 +24,7 @@
 
 import { existsSync, statSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import { ArticleJobRepository } from "../../repositories/ArticleJobRepository.js";
 import { ARTICLE_IMAGE_GENERATION_ENABLED } from "../../config/articleImages.js";
@@ -466,6 +466,122 @@ function fileModifiedWithin(path: string, maxAgeMs: number): boolean {
 }
 
 /** 본문의 `[IMAGE: ]` 마커 개수. 프롬프트(`[IMAGE PROMPT: ]`) 개수와 짝이 맞아야 한다. */
+const KOREAPLAIN_GEMINI_SPEC_PATHS = [
+  "prompts/writing/core-rules.md",
+  "prompts/writing/style/koreaplain.md",
+  "prompts/writing/rules/output-format.md",
+  "prompts/writing/rules/images.md",
+  "prompts/writing/rules/facts-and-hedging.md",
+] as const;
+
+export async function loadKoreaplainGeminiSpecBundle(rootDir: string = PIPELINE_ROOT): Promise<string> {
+  const chunks: string[] = [];
+  for (const relPath of KOREAPLAIN_GEMINI_SPEC_PATHS) {
+    try {
+      const content = await readFile(resolve(rootDir, relPath), "utf8");
+      if (content.trim()) {
+        chunks.push(`### ${relPath}\n${content.trim()}`);
+      }
+    } catch {
+      // 누락된 개별 파일은 무시하고 나머지 규격을 계속 합친다.
+    }
+  }
+  return chunks.length > 0 ? `[필수 집필 규격 문서]\n\n${chunks.join("\n\n---\n\n")}` : "";
+}
+
+export async function runKoreaplainGeminiWriter(input: {
+  basePrompt: string;
+  researchBody: string | null;
+  specBundle: string;
+  runGemini?: typeof runGeminiText;
+  timeoutMs: number;
+  minMarkers?: number;
+}): Promise<
+  | { ok: true; output: string; rawOutput: string; markerCount: number; promptCount: number; attempts: number }
+  | { ok: false; error: string }
+> {
+  const runGemini = input.runGemini ?? runGeminiText;
+  const minMarkers = input.minMarkers ?? 5;
+  const contractBlock = [
+    "[중요: Gemini API 직접 출력 규칙]",
+    "도구(Read/Write)가 없으므로 파일에 쓰지 말고 완성된 마크다운 원고 전문(프론트매터/메타 블록 포함)을 응답 전체로 출력하세요.",
+    "- frontmatter(`--- ... ---`)에 keyword, title, search_description, slug, short_name, verdict_from_research 등을 채우세요.",
+    "- 소제목은 `**소제목**` 볼드 한 줄 형식으로 작성하세요(`##` 헤더 금지).",
+    `- 본문 주요 섹션 전환마다 반드시 이미지 마커를 최소 ${minMarkers}쌍 넣으세요(두 줄 붙여 쓰기, 앞뒤 빈 줄 2개).`,
+    "- 형식 예시:",
+    "  [IMAGE: 서울 지하철 개찰구에서 교통카드를 태그하는 모습 — AI 생성]",
+    "  [IMAGE PROMPT: A photorealistic photograph of a traveler tapping a transit card at a Seoul subway gate in Korea, natural lighting, documentary style, no text, no letters. 16:9]",
+    "- `[IMAGE: ...]` 개수와 `[IMAGE PROMPT: ...]` 개수는 반드시 1:1로 일치해야 합니다.",
+  ].join("\n");
+
+  const baseFullPrompt =
+    `${input.basePrompt}\n\n` +
+    `${contractBlock}\n` +
+    (input.specBundle ? `\n${input.specBundle}\n` : "") +
+    (input.researchBody ? `\n[참고 자료조사 파일]\n${input.researchBody}\n` : "");
+
+  let retryNotice = "";
+  let lastCleaned = "";
+  let lastRaw = "";
+  let lastMarkerCount = 0;
+  let lastPromptCount = 0;
+
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const prompt = retryNotice ? `${baseFullPrompt}\n\n${retryNotice}` : baseFullPrompt;
+    const res = await runGemini({ prompt, timeoutMs: input.timeoutMs });
+    if (!res.ok) {
+      if (attempt === 2) return { ok: false, error: res.error };
+      retryNotice = `[재시도 요청] 직전 호출이 실패했습니다(${res.error}). 위 출력 규칙을 지켜 원고 전문을 다시 작성하세요.`;
+      continue;
+    }
+    const cleaned = res.output
+      .replace(/^```(?:markdown|md)?\s*\n?/i, "")
+      .replace(/\n?```\s*$/i, "")
+      .trim();
+    const parsed = parseDraftFile(cleaned);
+    const markerCount = countImageMarkers(parsed.body);
+    const promptCount = parsed.imagePrompts.length;
+
+    lastCleaned = cleaned;
+    lastRaw = res.output;
+    lastMarkerCount = markerCount;
+    lastPromptCount = promptCount;
+
+    if (markerCount >= minMarkers && promptCount === markerCount) {
+      return { ok: true, output: cleaned, rawOutput: res.output, markerCount, promptCount, attempts: attempt };
+    }
+
+    if (attempt === 1) {
+      const reasons: string[] = [];
+      if (markerCount < minMarkers) {
+        reasons.push(`이미지 마커가 ${markerCount}개뿐입니다(최소 ${minMarkers}개 필요)`);
+      }
+      if (promptCount !== markerCount) {
+        reasons.push(`[IMAGE: ...] ${markerCount}개와 [IMAGE PROMPT: ...] ${promptCount}개 짝이 맞지 않습니다`);
+      }
+      console.warn(`⚠️ [writing][gemini] 1차 응답 마커 검증 미달(${reasons.join(" / ")}) - 자동 재시도합니다`);
+      retryNotice =
+        `[재시도 필수 수정] 직전 원고에서 계약 위반이 발견됐습니다: ${reasons.join(" / ")}.\n` +
+        `본문 내용은 유지하되, 반드시 [IMAGE: 한글 설명 — AI 생성] 줄 바로 아래에 [IMAGE PROMPT: A photorealistic photograph ..., no text, no letters. 16:9] 줄을 붙여 최소 ${minMarkers}쌍(개수 1:1 일치)이 포함되도록 원고 전문을 다시 출력하세요.`;
+    }
+  }
+
+  if (lastMarkerCount === 0) {
+    return { ok: false, error: "Gemini 원고에 [IMAGE: ...] 마커가 0개입니다" };
+  }
+  console.warn(
+    `⚠️ [writing][gemini] 재시도 후 마커 ${lastMarkerCount}개 / 프롬프트 ${lastPromptCount}개 (최소 ${minMarkers}쌍 미달 또는 불일치지만 0개는 아니므로 진행합니다)`
+  );
+  return {
+    ok: true,
+    output: lastCleaned,
+    rawOutput: lastRaw,
+    markerCount: lastMarkerCount,
+    promptCount: lastPromptCount,
+    attempts: 2,
+  };
+}
+
 export function countImageMarkers(body: string): number {
   return body.split("\n").filter((line) => /^\[IMAGE:\s*[\s\S]*?\]$/.test(line.trim())).length;
 }
@@ -866,9 +982,10 @@ export async function runWritingStage(
   // "✏️ 수정 필요"가 눌린 job(status=review, reviewDecision=needs_edit)은 재작성을 허용한다 -
   // 사람이 drafts/<슬러그>.md를 손본 뒤 다시 돌리면 그 파일을 재사용해(재작성 생략) 새 article로
   // 재수집·재검수한다. approved/published/rejected는 그대로 막는다.
+  const jobMetaForRerun = job.metadata as Record<string, unknown> | null;
   const isNeedsEditRerun =
     job.status === "review" &&
-    (job.metadata as Record<string, unknown> | null)?.reviewDecision === "needs_edit";
+    (jobMetaForRerun?.reviewDecision === "needs_edit" || jobMetaForRerun?.ksceneStage === "translation_failed");
   if (NON_RETRYABLE_STATUSES.includes(job.status) && !isNeedsEditRerun) {
     return { status: "skipped", reason: `이미 처리된 job입니다 (상태: ${job.status})` };
   }
@@ -1033,22 +1150,24 @@ async function runWritingStageInner(
       (async (p: string, outPath: string) => {
         if (isKoreaplainJob && isKoreaplainGeminiWritingEnabled()) {
           usedKoreaplainGemini = true;
-          console.log("▶ [writing] Korea Plain Gemini 집필 모드 실행");
-          const researchBody = await defaultReadResearchFile(researchPath);
-          const fullPrompt =
-            `${p}\n\n` +
-            `[중요: Gemini API 직접 출력 규칙]\n` +
-            `도구(Read/Write)가 없으므로 파일에 쓰지 말고 완성된 마크다운 원고 전문(프론트매터/메타 블록 포함)을 응답 전체로 출력하세요.\n` +
-            (researchBody ? `\n[참고 자료조사 파일 (${researchPath})]\n${researchBody}\n` : "");
-          const res = await runGeminiText({ prompt: fullPrompt, timeoutMs: humanizeAwareTimeoutMs() });
+          console.log("▶ [writing] Korea Plain Gemini 집필 모드 실행 (규격 인라인 + 마커 검증)");
+          const [researchBody, specBundle] = await Promise.all([
+            defaultReadResearchFile(researchPath),
+            loadKoreaplainGeminiSpecBundle(),
+          ]);
+          const res = await runKoreaplainGeminiWriter({
+            basePrompt: p,
+            researchBody,
+            specBundle,
+            timeoutMs: humanizeAwareTimeoutMs(),
+          });
           if (!res.ok) return { ok: false as const, error: res.error };
-          const cleaned = res.output
-            .replace(/^```(?:markdown|md)?\s*\n?/i, "")
-            .replace(/\n?```\s*$/i, "")
-            .trim();
+          console.log(
+            `✅ [writing][gemini] 원고 수신 완료 (시도 ${res.attempts}회, 마커 ${res.markerCount}개, 프롬프트 ${res.promptCount}개)`
+          );
           await mkdir(dirname(outPath), { recursive: true });
-          await writeFile(outPath, cleaned, "utf8");
-          return { ok: true as const, rawOutput: res.output };
+          await writeFile(outPath, res.output, "utf8");
+          return { ok: true as const, rawOutput: res.rawOutput };
         }
         return defaultRunWriter(p);
       });

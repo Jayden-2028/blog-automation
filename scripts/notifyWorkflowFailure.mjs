@@ -89,7 +89,7 @@ const WORKFLOW_COPY = {
     ],
     jobsHeading: "번역되지 않은 원고",
     rerun: (jobId) => `gh workflow run job-translate.yml -f job_id=${jobId}`,
-    rerunNote: "(영어본 수정 요청을 반영하던 run이었다면 -f feedback='<보낸 수정 요청>'을 함께 넣습니다)",
+    rerunNote: "(영어본 수정 요청을 반영하던 run이었다면 -f feedback='&lt;보낸 수정 요청&gt;'을 함께 넣습니다)",
   },
   "job-revise.yml": {
     title: "원고 수정 실패",
