@@ -1,28 +1,33 @@
-// 네이버 뉴스·블로그 검색을 "최근 N시간 창"이 찰 때까지 페이지네이션하는 공통 헬퍼(2026-11-25).
+// 네이버 뉴스·블로그 검색으로 "최근 N시간 창" 문서를 모으는 공통 헬퍼(2026-11-25, 2026-12-24 개정).
 //
 // 왜: 엔터 키워드 수집(18:00 KST 1회)은 검색어마다 sort=date 최신 10건만 가져왔다. "캐스팅" 같은
 // 검색어는 18시 직전 몇 분 사이 기사 10건만 잡고, 그날 오전·오후에 나온 캐스팅·공개일 확정·예고편
 // 공개 기사를 놓쳤다(수지 '현혹' 공개일 확정 Top 10 탈락, '천천히 강렬하게' 예고편 공개 수집 0건).
-// 사용자 지시(2026-11-25): "18시 직전 10분보다 그날 하루 종일 가장 이슈가 되었던 뉴스를 찾자.
-// 블로그 포스팅은 22시~새벽 1시라 그 시간대 최신성은 의미가 없다."
+// 사용자 지시(2026-11-25): "18시 직전 10분보다 그날 하루 종일 가장 이슈가 되었던 뉴스를 찾자."
 //
-// 동작(검색어 하나 기준):
-// - sort=date, display=100으로 start=1, 101, 201 ... 을 차례로 받는다.
-// - 창 밖 문서가 한 건이라도 나오면 그 검색어는 멈춘다(최신순이라 그 뒤는 전부 더 오래됐다).
-// - 검색어당 상한(maxDocs)·전체 호출 예산(NaverCallBudget)·네이버 start 상한(1000)에서도 멈춘다.
-// - **기존 최신 10건(legacyKeepCount)은 창과 무관하게 그대로 남긴다.** 창 밖이라는 이유로 지금 받던
-//   문서를 잃지 않게 하기 위함이다(문서가 적은 시드의 커버리지 보존). 그 바깥의 7일 컷은
-//   collectNaverCandidates의 dropStaleRawKeywords가 그대로 맡는다.
-// - 날짜를 모르는 문서("unknown")는 버리지 않고, 멈출 근거로도 쓰지 않는다.
+// **2026-12-24 개정 - 네이버 검색 API 규격 변경(2027-01-25 16:00 KST 시행) 대응.**
+// display 최대 20 · start 최대 181(검색어당 200건) · sort=date 미제공이 된다. 옛 설계는 최신순으로
+// 받다가 창 밖 문서가 처음 나오면 멈췄는데, 최신순이 없으면 그 판정이 성립하지 않는다(정확도순에서는
+// 오래된 글이 첫 쪽에도 섞인다). 그래서 지금은:
+// - sort=sim, display=20으로 start=1, 21, 41 ... 181까지(최대 10쪽 · 200건) 받는다.
+// - 창 판정은 **멈출 근거가 아니라 거르는 기준**이다 - 창 밖 문서는 버리고 계속 넘긴다.
+// - 대신 **연속 `staleStopPages`쪽(기본 2)에 창 안 문서가 한 건도 없으면** 그 검색어는 멈춘다
+//   (stopReason "window"). 정확도순 뒤쪽이 통째로 옛 글이면 더 넘겨도 호출만 쓴다.
+// - 검색어당 상한(maxDocs, 최대 200)·전체 호출 예산(NaverCallBudget)에서도 멈춘다.
+// - **앞쪽 legacyKeepCount건(기본 10)은 창과 무관하게 남긴다** - 문서가 적은 시드의 커버리지 보존.
+//   그 바깥의 7일 컷은 collectNaverCandidates의 dropStaleRawKeywords가 그대로 맡는다.
+// - 날짜를 모르는 문서("unknown")는 버리지 않고, 멈출 근거로도 쓰지 않는다(창 안처럼 센다).
+//
+// 넓은 시드("넷플릭스" 등)는 하루치 기사가 200건을 넘으므로 이제 하루를 다 담지 못한다 - 정확도 상위
+// 200건 중 창 안 문서만 남는다. 규격상 더 받을 방법이 없다.
 //
 // 웹문서(webkr)는 날짜가 없어 이 헬퍼를 쓰지 않는다(기존대로 10건).
 
-import { sleep } from "./naverClient.js";
+import { NAVER_SEARCH_MAX_DISPLAY, NAVER_SEARCH_MAX_RESULTS, NAVER_SEARCH_MAX_START, sleep } from "./naverClient.js";
 
-/** 네이버 검색 API display 상한. */
-export const NAVER_SEARCH_MAX_DISPLAY = 100;
-/** 네이버 검색 API start 상한. start + display - 1이 이 값을 넘는 페이지는 요청하지 않는다. */
-export const NAVER_SEARCH_MAX_START = 1000;
+export { NAVER_SEARCH_MAX_DISPLAY, NAVER_SEARCH_MAX_RESULTS, NAVER_SEARCH_MAX_START };
+/** 연속으로 이만큼의 쪽에 창 안 문서가 없으면 그 검색어를 멈춘다. */
+export const DEFAULT_STALE_STOP_PAGES = 2;
 /** 창과 무관하게 남기는 앞쪽 문서 수 = 창 도입 전 displayPerQuery 기본값. */
 export const DEFAULT_LEGACY_KEEP_COUNT = 10;
 
@@ -73,12 +78,14 @@ export class NaverCallBudget {
 }
 
 export type PaginateUntilWindowOptions<T> = {
-  /** (start, display) 페이지 한 장을 받는다. sort=date 고정은 호출자 몫이다. */
+  /** (start, display) 페이지 한 장을 받는다. sort=sim 고정은 호출자 몫이다. */
   fetchPage: (start: number, display: number) => Promise<T[]>;
   verdict: (item: T) => WindowVerdict;
-  /** 검색어당 받을 최대 문서 수(위치 기준). */
+  /** 검색어당 받을 최대 문서 수(위치 기준). 규격상 200을 넘지 못한다. */
   maxDocs: number;
   legacyKeepCount?: number;
+  /** 연속 몇 쪽에 창 안 문서가 없으면 멈출지. 기본 DEFAULT_STALE_STOP_PAGES. */
+  staleStopPages?: number;
   budget?: NaverCallBudget;
   /** 추가 페이지 사이 지연(ms). rate limit 보호. */
   requestDelayMs?: number;
@@ -105,11 +112,13 @@ export async function paginateUntilWindow<T>(
   options: PaginateUntilWindowOptions<T>
 ): Promise<PaginateUntilWindowResult<T>> {
   const legacyKeepCount = options.legacyKeepCount ?? DEFAULT_LEGACY_KEEP_COUNT;
-  const maxDocs = Math.max(1, Math.floor(options.maxDocs));
+  const maxDocs = Math.max(1, Math.min(NAVER_SEARCH_MAX_RESULTS, Math.floor(options.maxDocs)));
+  const staleStopPages = Math.max(1, Math.floor(options.staleStopPages ?? DEFAULT_STALE_STOP_PAGES));
   const items: T[] = [];
   let fetched = 0;
   let pages = 0;
   let droppedOutOfWindow = 0;
+  let stalePages = 0;
   let start = 1;
 
   for (;;) {
@@ -134,11 +143,12 @@ export async function paginateUntilWindow<T>(
     }
     pages++;
 
-    let sawOutOfWindow = false;
+    let inWindowOnPage = 0;
     page.forEach((item, index) => {
       const position = fetched + index;
       const verdict = options.verdict(item);
-      if (verdict === "out") sawOutOfWindow = true;
+      // 날짜를 모르는 문서는 멈출 근거로 쓰지 않는다 - 창 밖이 아닌 것은 전부 "창 안 쪽"으로 센다.
+      if (verdict !== "out") inWindowOnPage++;
       if (verdict !== "out" || position < legacyKeepCount) {
         items.push(item);
       } else {
@@ -146,10 +156,11 @@ export async function paginateUntilWindow<T>(
       }
     });
     fetched += page.length;
+    stalePages = inWindowOnPage === 0 ? stalePages + 1 : 0;
 
-    if (sawOutOfWindow) return { items, pages, fetched, droppedOutOfWindow, stopReason: "window" };
     if (page.length < display) return { items, pages, fetched, droppedOutOfWindow, stopReason: "exhausted" };
     if (fetched >= maxDocs) return { items, pages, fetched, droppedOutOfWindow, stopReason: "cap" };
+    if (stalePages >= staleStopPages) return { items, pages, fetched, droppedOutOfWindow, stopReason: "window" };
 
     const nextStart = start + display;
     if (nextStart > NAVER_SEARCH_MAX_START) {
@@ -202,7 +213,43 @@ export type NaverDailyWindowProviderOptions = {
   budget?: NaverCallBudget;
   /** 창 기준 시각. 테스트에서만 고정한다. */
   now?: Date;
+  /**
+   * 동시에 처리할 검색어 수(기본 DEFAULT_DAILY_WINDOW_CONCURRENCY). 검색어 안의 쪽은 순차다.
+   * 2026-12-24: display 100→20으로 쪽이 5배가 되어, 순차로는 호출당 ~1.2초(12/24 실측 170회 ≈ 5분)라
+   * 작업 시한을 넘긴다. 3이면 초당 많아야 ~12회로 앱 한도(초당 20회) 안이다.
+   */
+  concurrency?: number;
 };
+
+export const DEFAULT_DAILY_WINDOW_CONCURRENCY = 3;
+
+/**
+ * items를 최대 `concurrency`개씩 동시에 처리한다. 결과는 입력 순서대로다. worker 안에서 각 항목 사이
+ * `delayMs`를 쉰다(rate limit 보호).
+ */
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>,
+  delayMs = 0
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const lanes = Math.max(1, Math.min(Math.floor(concurrency), items.length));
+  await Promise.all(
+    Array.from({ length: lanes }, async () => {
+      let first = true;
+      for (;;) {
+        const index = next++;
+        if (index >= items.length) return;
+        if (!first && delayMs > 0) await sleep(delayMs);
+        first = false;
+        results[index] = await worker(items[index], index);
+      }
+    })
+  );
+  return results;
+}
 
 export type DailyWindowQueryStat = {
   query: string;

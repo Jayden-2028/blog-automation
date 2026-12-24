@@ -30,8 +30,8 @@ export type NaverSimpleSearchProviderOptions = {
   queries: string[];
   /** query당 결과 수(1~100). 기본 10. */
   displayPerQuery?: number;
-  /** "sim"(정확도) | "date"(최신순). 지식iN·카페는 질문의 대표성이 중요해 기본 "sim". */
-  sort?: "sim" | "date";
+  /** 정렬. 2027-01-25부터 최신순(date)이 없어져 정확도순(sim)만 남는다. */
+  sort?: "sim";
   requestDelayMs?: number;
 };
 
@@ -39,7 +39,7 @@ export class NaverSimpleSearchProvider implements KeywordProvider {
   private readonly kind: NaverSimpleSearchKind;
   private readonly queries: string[];
   private readonly displayPerQuery: number;
-  private readonly sort: "sim" | "date";
+  private readonly sort: "sim";
   private readonly requestDelayMs: number;
 
   constructor(options: NaverSimpleSearchProviderOptions) {

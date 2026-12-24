@@ -45,10 +45,10 @@ export async function searchNaverImages(
   query: string,
   display: number = DEFAULT_DISPLAY,
   /**
-   * `date`는 최신순(2026-10-02). 당일 사건 자리에서 "오늘 찍힌 사진"을 후보에 올리려고 연다
-   * (오세훈 2심 피드백 - "10/2일자 이미지들이 후보가 되어야 합니다").
+   * 정렬. 2026-10-02에 당일 자리용 최신순(`date`)을 열었으나, 2027-01-25 검색 API 규격 변경으로
+   * 최신순이 없어져 정확도순(sim)만 남는다.
    */
-  sort: "sim" | "date" = "sim"
+  sort: "sim" = "sim"
 ): Promise<ImageCandidate[]> {
   try {
     const body = await naverGetJson<NaverImageSearchResponse>(NAVER_IMAGE_SEARCH_URL, {

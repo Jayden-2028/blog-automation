@@ -2,8 +2,9 @@
 // globalThis.fetch를 가짜로 바꿔 흉내 낸다(자격증명도 더미).
 //
 // 고정하는 것:
-// 1) 페이지네이션: start=1,101,201 / display=100 / sort=date, 창 밖 문서가 나오면 멈춤
-// 2) 상한: 검색어당 문서 상한, 네이버 start 상한(1000), 호출 예산(첫 페이지는 항상 보장)
+// 1) 페이지네이션(2027-01-25 검색 API 규격): start=1,21,...,181 / display=20 / sort=sim.
+//    창 밖 문서는 거르기만 하고, 연속 2쪽에 창 안 문서가 없을 때 멈춘다(정확도순이라 창 밖이 섞인다)
+// 2) 상한: 검색어당 문서 상한(최대 200), 호출 예산(첫 페이지는 항상 보장)
 // 3) 창 판정: 뉴스는 시각, 블로그는 KST 날짜 단위
 // 4) 최신 10건 보존: 창 밖이어도 앞 10건은 남긴다(커버리지 보존)
 // 5) 하루 창을 안 넘기면 요청이 기존과 같다(start 파라미터 없음, display=10)
@@ -48,63 +49,80 @@ function fakeSource(total: number, inWindowCount: number) {
   return { calls, fetchPage };
 }
 
+/** verdictAt(position)으로 창 판정을 정하는 가짜 검색 결과. total개까지만 있다. */
+function fakeSourceBy(total: number, verdictAt: (position: number) => WindowVerdict) {
+  const calls: { start: number; display: number }[] = [];
+  const fetchPage = async (start: number, display: number): Promise<FakeItem[]> => {
+    calls.push({ start, display });
+    const items: FakeItem[] = [];
+    for (let position = start - 1; position < Math.min(total, start - 1 + display); position++) {
+      items.push({ id: position, verdict: verdictAt(position) });
+    }
+    return items;
+  };
+  return { calls, fetchPage };
+}
+
 async function testPagination(): Promise<void> {
-  // 창 안 문서가 150건: 1쪽(100) + 2쪽에서 창 밖을 만나 멈춘다.
+  // 창 안 문서가 앞 100건: 1~5쪽은 창 안, 6·7쪽이 연속으로 창 밖이라 7쪽에서 멈춘다.
   {
-    const source = fakeSource(1000, 150);
-    const result = await paginateUntilWindow({ fetchPage: source.fetchPage, verdict: (i) => i.verdict, maxDocs: 300 });
-    assert(source.calls.length === 2, `창 150건이면 2쪽에서 멈춰야 한다 (실제 ${source.calls.length})`);
-    assert(source.calls[0].start === 1 && source.calls[1].start === 101, "start는 1, 101이어야 한다");
-    assert(source.calls.every((call) => call.display === 100), "display는 100이어야 한다");
+    const source = fakeSource(1000, 100);
+    const result = await paginateUntilWindow({ fetchPage: source.fetchPage, verdict: (i) => i.verdict, maxDocs: 200 });
+    assert(source.calls.length === 7, `연속 2쪽 창 밖이면 7쪽에서 멈춰야 한다 (실제 ${source.calls.length})`);
+    assert(source.calls.map((c) => c.start).join(",") === "1,21,41,61,81,101,121", "start는 20씩 넘어간다");
+    assert(source.calls.every((call) => call.display === 20), "display는 20이어야 한다");
     assert(result.stopReason === "window", `멈춘 이유는 window (실제 ${result.stopReason})`);
-    assert(result.items.length === 150, `창 안 150건만 남아야 한다 (실제 ${result.items.length})`);
-    assert(result.droppedOutOfWindow === 50, `2쪽 창 밖 50건은 버린다 (실제 ${result.droppedOutOfWindow})`);
+    assert(result.items.length === 100, `창 안 100건만 남아야 한다 (실제 ${result.items.length})`);
+    assert(result.droppedOutOfWindow === 40, `6·7쪽 창 밖 40건은 버린다 (실제 ${result.droppedOutOfWindow})`);
   }
-  console.log("✅ 창 밖 문서를 만나면 그 검색어는 멈추고 창 밖은 버린다");
+  console.log("✅ 연속 2쪽에 창 안 문서가 없으면 그 검색어는 멈추고 창 밖은 버린다");
 
-  // 창이 상한보다 넓다: 300에서 멈춘다(3쪽).
+  // 정확도순: 창 밖 문서가 앞쪽에 섞여도 멈추지 않고 거르기만 한다.
   {
-    const source = fakeSource(1000, 900);
+    const source = fakeSourceBy(1000, (position) => (position % 3 === 0 ? "out" : "in"));
+    const result = await paginateUntilWindow({ fetchPage: source.fetchPage, verdict: (i) => i.verdict, maxDocs: 200 });
+    assert(source.calls.length === 10 && source.calls[9].start === 181, `10쪽(start 181)까지 받는다 (실제 ${source.calls.length})`);
+    assert(result.stopReason === "cap", `상한 200에서 멈춘다 (실제 ${result.stopReason})`);
+    // 창 밖은 position 0,3,...,198 = 67건. 앞 10건 안의 0·3·6·9 4건은 남긴다 -> 버림 63건.
+    assert(result.droppedOutOfWindow === 63 && result.items.length === 137, `창 밖 63건만 버린다 (실제 ${result.droppedOutOfWindow})`);
+  }
+  console.log("✅ 창 밖 문서가 섞여 있어도 멈추지 않고 거르기만 한다(정확도순)");
+
+  // 검색어당 상한은 규격상 200을 넘지 못한다(옛 기본 300).
+  {
+    const source = fakeSource(5000, 5000);
     const result = await paginateUntilWindow({ fetchPage: source.fetchPage, verdict: (i) => i.verdict, maxDocs: 300 });
-    assert(source.calls.map((c) => c.start).join(",") === "1,101,201", "start=1,101,201");
-    assert(result.stopReason === "cap" && result.items.length === 300, "검색어당 상한 300에서 멈춘다");
+    assert(source.calls.length === 10, `10쪽 (실제 ${source.calls.length})`);
+    assert(source.calls.every((c) => c.start <= 181 && c.display <= 20), "start 181·display 20을 넘는 요청은 없다");
+    assert(result.stopReason === "cap" && result.items.length === 200, "상한 300을 줘도 200에서 멈춘다");
   }
-  console.log("✅ 검색어당 상한(300)에서 멈춘다");
+  console.log("✅ 검색어당 상한은 200(start 181 + display 20)을 넘지 않는다");
 
-  // 상한이 100의 배수가 아니면 마지막 쪽 display를 줄인다.
+  // 상한이 20의 배수가 아니면 마지막 쪽 display를 줄인다.
   {
     const source = fakeSource(1000, 900);
-    const result = await paginateUntilWindow({ fetchPage: source.fetchPage, verdict: (i) => i.verdict, maxDocs: 150 });
-    assert(source.calls.map((c) => c.display).join(",") === "100,50", "상한 150이면 display 100, 50");
-    assert(result.items.length === 150, "150건");
+    const result = await paginateUntilWindow({ fetchPage: source.fetchPage, verdict: (i) => i.verdict, maxDocs: 50 });
+    assert(source.calls.map((c) => c.display).join(",") === "20,20,10", "상한 50이면 display 20, 20, 10");
+    assert(result.items.length === 50, "50건");
   }
   console.log("✅ 상한이 쪽 경계가 아니면 마지막 쪽 display를 줄인다");
 
   // 결과가 적으면(마지막 쪽이 덜 찼다) 멈춘다.
   {
     const source = fakeSource(42, 42);
-    const result = await paginateUntilWindow({ fetchPage: source.fetchPage, verdict: (i) => i.verdict, maxDocs: 300 });
-    assert(source.calls.length === 1 && result.stopReason === "exhausted" && result.items.length === 42, "42건이면 1쪽으로 끝");
+    const result = await paginateUntilWindow({ fetchPage: source.fetchPage, verdict: (i) => i.verdict, maxDocs: 200 });
+    assert(source.calls.length === 3 && result.stopReason === "exhausted" && result.items.length === 42, "42건이면 3쪽으로 끝");
   }
   console.log("✅ 결과가 다 떨어지면 멈춘다");
 
-  // 네이버 start 상한(1000): start=901 다음(1001)은 요청하지 않는다.
-  {
-    const source = fakeSource(5000, 5000);
-    const result = await paginateUntilWindow({ fetchPage: source.fetchPage, verdict: (i) => i.verdict, maxDocs: 3000 });
-    assert(source.calls.length === 10 && source.calls[9].start === 901, `start 901까지 10쪽 (실제 ${source.calls.length})`);
-    assert(result.stopReason === "startLimit" && result.items.length === 1000, "start 상한에서 1000건으로 멈춘다");
-  }
-  console.log("✅ 네이버 start 상한(1000)을 넘는 쪽은 요청하지 않는다");
-
-  // 최신 10건 보존: 창 안이 3건뿐이어도 앞 10건은 남긴다(기존 수집분).
+  // 앞 10건 보존: 창 안이 3건뿐이어도 앞 10건은 남긴다(기존 수집분).
   {
     const source = fakeSource(1000, 3);
-    const result = await paginateUntilWindow({ fetchPage: source.fetchPage, verdict: (i) => i.verdict, maxDocs: 300 });
-    assert(source.calls.length === 1, "1쪽에서 창 밖을 만나 멈춘다");
+    const result = await paginateUntilWindow({ fetchPage: source.fetchPage, verdict: (i) => i.verdict, maxDocs: 200 });
+    assert(source.calls.length === 3, `1쪽은 창 안이 있고 2·3쪽이 연속 창 밖이라 3쪽에서 멈춘다 (실제 ${source.calls.length})`);
     assert(result.items.length === 10, `앞 10건은 창 밖이어도 남긴다 (실제 ${result.items.length})`);
     assert(result.items.map((i) => i.id).join(",") === "0,1,2,3,4,5,6,7,8,9", "남는 것은 앞 10건이다");
-    assert(result.droppedOutOfWindow === 90, "나머지 90건은 버린다");
+    assert(result.droppedOutOfWindow === 50, "나머지 50건은 버린다");
   }
   console.log("✅ 창 밖이어도 앞 10건(기존 수집분)은 남긴다");
 
@@ -124,8 +142,8 @@ async function testPagination(): Promise<void> {
       if (start > 1) throw new Error("boom");
       return source.fetchPage(start, display);
     };
-    const result = await paginateUntilWindow({ fetchPage: failing, verdict: (i) => i.verdict, maxDocs: 300 });
-    assert(result.stopReason === "pageError" && result.items.length === 100, "2쪽 실패면 1쪽 100건으로 끝");
+    const result = await paginateUntilWindow({ fetchPage: failing, verdict: (i) => i.verdict, maxDocs: 200 });
+    assert(result.stopReason === "pageError" && result.items.length === 20, "2쪽 실패면 1쪽 20건으로 끝");
 
     let threw = false;
     try {
@@ -134,7 +152,7 @@ async function testPagination(): Promise<void> {
           throw new Error("first");
         },
         verdict: () => "in",
-        maxDocs: 300,
+        maxDocs: 200,
       });
     } catch {
       threw = true;
@@ -160,7 +178,8 @@ async function testBudget(): Promise<void> {
   }
   assert(budget.used === 5, `호출은 상한 5를 넘지 않는다 (실제 ${budget.used})`);
   assert(pagesPerQuery.join(",") === "3,1,1", `첫 검색어가 추가 2쪽, 나머지는 첫 쪽만 (실제 ${pagesPerQuery})`);
-  assert(budget.denied === 2, `거절된 추가 쪽 2건 (실제 ${budget.denied})`);
+  // 첫 검색어도 4쪽째에서 거절된다(상한 200이 10쪽이라 3쪽에서 끝나지 않는다) -> 거절 3건.
+  assert(budget.denied === 3, `거절된 추가 쪽 3건 (실제 ${budget.denied})`);
 
   // 첫 쪽 예약분이 상한보다 많아도 첫 쪽은 항상 받는다.
   const tight = new NaverCallBudget(1, 3);
@@ -226,7 +245,7 @@ async function testProviderRequests(): Promise<void> {
     assert(fake.calls.length === 1, "기존 경로는 1회 호출");
     assert(fake.calls[0].params.get("display") === "10", "기존 경로 display=10");
     assert(!fake.calls[0].params.has("start"), "기존 경로는 start를 보내지 않는다");
-    assert(fake.calls[0].params.get("sort") === "date", "기존 경로 sort=date");
+    assert(fake.calls[0].params.get("sort") === "sim", "기존 경로도 sort=sim(2027-01-25 최신순 폐지)");
   }
   console.log("✅ 하루 창을 안 넘기면 NAVER 요청이 기존과 같다");
 
@@ -254,19 +273,20 @@ async function testProviderRequests(): Promise<void> {
     const provider = new NaverNewsKeywordProvider({
       queries: ["캐스팅"],
       requestDelayMs: 0,
-      dailyWindow: { windowHours: 24, maxDocsPerQuery: 300, now: NOW },
+      dailyWindow: { windowHours: 24, maxDocsPerQuery: 200, now: NOW },
     });
     try {
       keywords = await provider.fetchKeywords();
     } finally {
       fake.restore();
     }
-    assert(fake.calls.length === 2, `2쪽 호출 (실제 ${fake.calls.length})`);
-    assert(fake.calls[1].params.get("start") === "101", "2쪽 start=101");
-    assert(fake.calls.every((c) => c.params.get("sort") === "date" && c.params.get("display") === "100"), "sort=date, display=100");
+    // 창 안 130건 = 1~7쪽(7쪽은 10건). 8·9쪽이 연속 창 밖이라 9쪽에서 멈춘다.
+    assert(fake.calls.length === 9, `9쪽 호출 (실제 ${fake.calls.length})`);
+    assert(fake.calls[1].params.get("start") === "21", "2쪽 start=21");
+    assert(fake.calls.every((c) => c.params.get("sort") === "sim" && c.params.get("display") === "20"), "sort=sim, display=20");
     assert(keywords.length === 130, `창 안 130건 (실제 ${keywords.length})`);
     const stats = provider.getWindowStats();
-    assert(stats.length === 1 && stats[0].stopReason === "window" && stats[0].pages === 2, "통계: window에서 2쪽");
+    assert(stats.length === 1 && stats[0].stopReason === "window" && stats[0].pages === 9, "통계: window에서 9쪽");
   }
   console.log("✅ 뉴스 provider: 하루 창 페이지네이션 요청(start/display/sort)과 창 컷");
 }
@@ -317,7 +337,7 @@ async function testCollectWithWindow(): Promise<void> {
     result = await collectNaverCandidates(queries, {
       requestDelayMs: 0,
       now: NOW,
-      dailyWindow: { windowHours: 24, maxNewsPerQuery: 300, maxBlogPerQuery: 100, maxCalls: 500 },
+      dailyWindow: { windowHours: 24, maxNewsPerQuery: 200, maxBlogPerQuery: 100, maxCalls: 1000 },
     });
   } finally {
     fake.restore();
@@ -325,13 +345,18 @@ async function testCollectWithWindow(): Promise<void> {
 
   const summary = result.dailyWindow;
   assert(summary, "하루 창 요약이 있어야 한다");
-  assert(summary.news.kept === 320, `뉴스 300 + 20 = 320 (실제 ${summary.news.kept})`);
+  assert(summary.news.kept === 220, `뉴스 200 + 20 = 220 (실제 ${summary.news.kept})`);
   assert(summary.news.cappedQueries.join(",") === "넓은 시드", "상한 도달 검색어는 넓은 시드뿐");
   assert(summary.blog.kept === 200, `블로그는 검색어당 100 (실제 ${summary.blog.kept})`);
-  assert(summary.callsUsed === 3 + 1 + 1 + 1, `뉴스 3+1, 블로그 1+1 = 6회 (실제 ${summary.callsUsed})`);
+  // 뉴스: 넓은 10쪽 + 좁은 2쪽(20건이 꽉 차 다음 쪽에서 빈 결과) · 블로그: 검색어당 5쪽.
+  assert(summary.callsUsed === 10 + 2 + 5 + 5, `뉴스 10+2, 블로그 5+5 = 22회 (실제 ${summary.callsUsed})`);
+  assert(
+    fake.calls.filter((c) => !c.path.endsWith("/webkr")).every((c) => c.params.get("sort") === "sim" && Number(c.params.get("display")) <= 20),
+    "뉴스·블로그 요청은 모두 sort=sim, display 20 이하"
+  );
   const webCalls = fake.calls.filter((c) => c.path.endsWith("/webkr"));
   assert(webCalls.length === 2 && webCalls.every((c) => c.params.get("display") === "10"), "웹문서는 기존대로 10건 1쪽");
-  assert(result.countsByQuery["넓은 시드"].naver_news === 300, "countsByQuery도 하루 창 건수");
+  assert(result.countsByQuery["넓은 시드"].naver_news === 200, "countsByQuery도 하루 창 건수");
   console.log(
     `✅ collectNaverCandidates 하루 창: 뉴스 ${summary.news.kept} · 블로그 ${summary.blog.kept} · 호출 ${summary.callsUsed} · 웹문서는 10건 유지`
   );
@@ -372,7 +397,7 @@ function testEnvConfig(): void {
   const defaults = resolveEntDailyWindowConfig({});
   assert(defaults !== null, "기본은 켜짐");
   assert(defaults.windowHours === ENT_DAILY_WINDOW_DEFAULTS.windowHours, "기본 24h");
-  assert(defaults.maxNewsPerQuery === 300 && defaults.maxBlogPerQuery === 100 && defaults.maxCalls === 500, "기본 상한");
+  assert(defaults.maxNewsPerQuery === 200 && defaults.maxBlogPerQuery === 100 && defaults.maxCalls === 1000, "기본 상한");
   assert(defaults.scoringProfile.freshness.fullScoreWithinHours === 24, "점수 프로필 창 = 수집 창");
   assert(defaults.diagnosticTopN === 50, "진단 상위 50");
 
@@ -381,11 +406,12 @@ function testEnvConfig(): void {
   assert(resolveEntDailyWindowConfig({ ENT_NAVER_WINDOW_HOURS: "abc" })?.windowHours === 24, "숫자 아님은 기본");
   const custom = resolveEntDailyWindowConfig({
     ENT_NAVER_WINDOW_HOURS: "36",
-    ENT_NAVER_MAX_NEWS_PER_QUERY: "200",
+    ENT_NAVER_MAX_NEWS_PER_QUERY: "300",
     ENT_NAVER_MAX_BLOG_PER_QUERY: "0",
     ENT_NAVER_MAX_CALLS: "800",
   });
-  assert(custom?.windowHours === 36 && custom.maxNewsPerQuery === 200 && custom.maxCalls === 800, "env 덮어쓰기");
+  assert(custom?.windowHours === 36 && custom.maxCalls === 800, "env 덮어쓰기");
+  assert(custom.maxNewsPerQuery === 200, "검색어당 상한은 env로 300을 줘도 규격(200)에서 멈춘다");
   assert(custom.maxBlogPerQuery === 100, "0 이하 상한은 기본으로 되돌린다");
   assert(custom.scoringProfile.newsVelocity.recentWindowHours === 36, "점수 프로필도 창을 따라간다");
   console.log("✅ env 해석과 롤백 스위치(ENT_NAVER_WINDOW_HOURS=0)");

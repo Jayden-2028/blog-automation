@@ -13,6 +13,7 @@
 // 기록한 뒤 이후 단계를 "skipped" 처리하고 즉시 반환한다 — 그래서 호출자는 stageLog만 보면 정확히
 // 어느 단계에서 왜 멈췄는지 알 수 있다(예: NAVER API 실패 vs Supabase 저장 실패 vs Telegram 발송 실패).
 
+import { NAVER_SEARCH_TOTAL_CAP } from "../services/search/naver/naverClient.js";
 import type { TrendSource } from "../config/trendSources.js";
 import { isPoliticalKeyword, shouldExcludeCandidate } from "../config/keywordExclusionRules.js";
 import type { CandidateExclusionOptions } from "../config/keywordExclusionRules.js";
@@ -198,8 +199,13 @@ export type RankCompetitionEntry = {
 
 export type RankCompetitionInfo = {
   entries: RankCompetitionEntry[];
-  /** 이번 run에서 실제로 점수에 반영했는지(BLOG_COMPETITION_CONFIG.applyToScore). */
+  /**
+   * 이번 run에서 실제로 점수에 반영했는지. BLOG_COMPETITION_CONFIG.applyToScore가 켜져 있어도
+   * total이 검색 API 상한(200)에서 잘린 항목이 두 건 이상이면 false다(2026-12-24).
+   */
   applied: boolean;
+  /** total이 검색 API 상한(200)과 같았던 항목 수. 2027-01-25 규격 변경 뒤에는 잘린 값이다. */
+  totalCappedCount?: number;
   /** 주제어가 폴백이던 항목 수. 전체와 같으면 LLM 추출이 통째로 실패한 run이다. */
   fallbackCount: number;
   /** 폴백이라서 점수 반영을 건너뛴 항목 수(skipFallbackQueries가 꺼져 있으면 0). */
@@ -317,6 +323,21 @@ export async function rankKeywords(
       }))
     );
 
+    // 검색 API 규격 변경(2027-01-25)으로 total이 200에서 잘린다. 그러면 "블로그 200건"과 "10만 건"이
+    // 구분되지 않아, 포화된 키워드가 희소한 키워드처럼 가점을 받는다(포화도 구간 100~100,000, log10).
+    // 잘린 값이 두 건 이상 보이면 이번 run은 경쟁도를 점수에 반영하지 않는다 - 측정·기록은 그대로 한다.
+    // 한 건만으로 끄지 않는 이유: 규격 변경 전에도 실제 total이 마침 200인 경우가 있을 수 있다.
+    const totalCappedCount = probeTargets.filter(
+      (item) => measured.get(item.ranked.keyword)?.total === NAVER_SEARCH_TOTAL_CAP
+    ).length;
+    const totalCapped = totalCappedCount >= 2;
+    const applyCompetition = BLOG_COMPETITION_CONFIG.applyToScore && !totalCapped;
+    if (BLOG_COMPETITION_CONFIG.applyToScore && totalCapped) {
+      console.warn(
+        `⚠️ [competition] 블로그 total이 ${NAVER_SEARCH_TOTAL_CAP}에서 잘린 항목 ${totalCappedCount}건 - 이번 run은 경쟁도를 점수에 반영하지 않는다`
+      );
+    }
+
     const entries: RankCompetitionEntry[] = [];
     for (const item of probeTargets) {
       const found = measured.get(item.ranked.keyword);
@@ -337,7 +358,7 @@ export async function rankKeywords(
       // keywordCompetition.ts의 skipFallbackQueries 주석). 게이트가 켜져 있으면 점수 반영만 건너뛴다.
       const isFallbackQuery = found?.source === "fallback";
       const scoreApplied =
-        BLOG_COMPETITION_CONFIG.applyToScore &&
+        applyCompetition &&
         rescored !== null &&
         !(BLOG_COMPETITION_CONFIG.skipFallbackQueries && isFallbackQuery);
 
@@ -359,11 +380,12 @@ export async function rankKeywords(
 
     competition = {
       entries,
-      applied: BLOG_COMPETITION_CONFIG.applyToScore,
+      applied: applyCompetition,
+      totalCappedCount,
       fallbackCount: entries.filter((entry) => entry.querySource === "fallback").length,
       // "게이트가 실제로 막은 건수"다. applyToScore가 꺼져 있으면 애초에 아무것도 반영되지 않으므로 0이다.
       fallbackSkippedCount:
-        BLOG_COMPETITION_CONFIG.applyToScore && BLOG_COMPETITION_CONFIG.skipFallbackQueries
+        applyCompetition && BLOG_COMPETITION_CONFIG.skipFallbackQueries
           ? entries.filter((entry) => entry.querySource === "fallback").length
           : 0,
     };
@@ -1158,6 +1180,8 @@ export async function runDailyKeywordWorkflow(
                 // 실패한 run이고, 그때 blogTotal은 주제어가 아니라 일반어의 건수다.
                 fallbackCount: ranked.competition.fallbackCount,
                 fallbackSkippedCount: ranked.competition.fallbackSkippedCount,
+                // total이 검색 API 상한(200)에서 잘린 항목 수(2026-12-24). 2건 이상이면 applied=false다.
+                totalCappedCount: ranked.competition.totalCappedCount ?? 0,
                 entries: ranked.competition.entries,
               },
             }
