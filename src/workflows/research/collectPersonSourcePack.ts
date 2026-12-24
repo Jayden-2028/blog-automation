@@ -2,7 +2,7 @@
 // `job.metadata.researchSourcePack`에 저장한다. 이 원격 DB 쓰기는 파이프라인 운영 기능이며 사용자가
 // 2026-10-15 ①안으로 승인했다. 실패는 비치명이다(errors에 남기고 팩을 저장해 러너가 불필요하게 기다리지 않게 한다).
 import { ArticleJobRepository } from "../../repositories/ArticleJobRepository.js";
-import { naverGetJson, NAVER_API_HUB_BASE_URL } from "../../services/search/naver/naverClient.js";
+import { naverSearchItems, NAVER_API_HUB_BASE_URL } from "../../services/search/naver/naverClient.js";
 import { fetchNaverAiAnswer } from "./naverAiAnswer.js";
 import { PERSON_AI_ANSWER_MAX_BYTES, capUtf8, fetchPersonSourcePack, fitPersonSourcePack, readPersonSourcePack } from "./personSourcePack.js";
 import type { PersonSourcePack } from "./personSourcePack.js";
@@ -83,14 +83,13 @@ export function defaultCollectPersonSourcePackDeps(): CollectPersonSourcePackDep
 }
 
 /**
- * 블로그 검색(display 30, 정확도순). 기존 NAVER API HUB 블로그 엔드포인트를 쓴다(저장소의 모든 검색이 이 경로 -
+ * 블로그 검색(정확도순). display가 20을 넘으면 20건씩 페이지를 넘긴다(2027-01-25 규격, 최대 200). 기존 NAVER API HUB 블로그 엔드포인트를 쓴다(저장소의 모든 검색이 이 경로 -
  * 발주서의 openapi.naver.com 대신 이미 검증된 같은 키·경로를 재사용).
  */
 async function searchNaverBlogs(query: string, display: number): Promise<BlogSearchItem[]> {
-  const body = await naverGetJson<{ items?: BlogSearchItem[] }>(`${NAVER_API_HUB_BASE_URL}/search/v1/blog`, {
-    params: { query, display, sort: "sim" },
+  return naverSearchItems<BlogSearchItem>(`${NAVER_API_HUB_BASE_URL}/search/v1/blog`, { query, sort: "sim" }, display, {
+    requestDelayMs: 150,
   });
-  return body.items ?? [];
 }
 
 export type AttachGoogleAiDeps = {

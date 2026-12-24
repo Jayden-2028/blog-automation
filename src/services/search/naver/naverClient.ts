@@ -56,6 +56,70 @@ export type NaverGetJsonOptions = {
   params?: Record<string, string | number | undefined>;
 };
 
+// ---------- 검색 API 규격(2027-01-25 16:00 KST 시행) ----------
+//
+// NAVER Cloud 공지(2026-12): NAVER API HUB 검색 API 전체에 아래 제한이 걸린다. 넘기면 오류가 난다.
+// - display 최대 20, start 최대 181 → 검색어당 최대 200건
+// - sort=date(최신순) 미제공
+// - 응답 total 최대 200
+// - 앱당 일 5,000회 · 초당 20회(우리 사용량은 하루 수백~1천여 회, 호출이 순차라 초당 한도에 닿지 않는다)
+// - 지역 검색(local)은 변경 없음
+//
+// 호출하는 쪽을 규격에 맞게 고쳤지만, 놓친 곳이 오류로 죽지 않도록 naverGetJson이 검색 경로의
+// 파라미터를 마지막으로 한 번 더 맞춘다(normalizeNaverSearchParams). 맞춘 일이 있으면 경로당 한 번 경고를 남긴다.
+
+/** 검색 API display 상한. */
+export const NAVER_SEARCH_MAX_DISPLAY = 20;
+/** 검색 API start 상한. */
+export const NAVER_SEARCH_MAX_START = 181;
+/** 검색어당 받을 수 있는 최대 문서 수(start 181 + display 20 - 1). */
+export const NAVER_SEARCH_MAX_RESULTS = 200;
+/** 응답 total 상한. 이 값이면 "200건 이상"일 수 있다. */
+export const NAVER_SEARCH_TOTAL_CAP = 200;
+
+const NAVER_SEARCH_PATH_PREFIX = "/search/v1/";
+const NAVER_SEARCH_EXEMPT_PATHS = new Set(["/search/v1/local"]);
+
+/** 검색 API 경로인지(지역 검색 제외). DataLab(/search-trend/...)은 해당하지 않는다. */
+export function isNaverSearchPath(pathname: string): boolean {
+  return pathname.startsWith(NAVER_SEARCH_PATH_PREFIX) && !NAVER_SEARCH_EXEMPT_PATHS.has(pathname);
+}
+
+export type NaverSearchParamAdjustment = "display" | "start" | "sort";
+
+/**
+ * 검색 경로의 파라미터를 2027-01-25 규격 안으로 맞춘다. 검색 경로가 아니면 그대로 돌려준다.
+ * - display > 20 → 20
+ * - start > 181 → 181
+ * - sort=date → sim(최신순 미제공)
+ */
+export function normalizeNaverSearchParams(
+  pathname: string,
+  params: Record<string, string | number | undefined>
+): { params: Record<string, string | number | undefined>; adjusted: NaverSearchParamAdjustment[] } {
+  if (!isNaverSearchPath(pathname)) return { params, adjusted: [] };
+  const next = { ...params };
+  const adjusted: NaverSearchParamAdjustment[] = [];
+
+  const display = Number(next.display);
+  if (next.display !== undefined && Number.isFinite(display) && display > NAVER_SEARCH_MAX_DISPLAY) {
+    next.display = NAVER_SEARCH_MAX_DISPLAY;
+    adjusted.push("display");
+  }
+  const start = Number(next.start);
+  if (next.start !== undefined && Number.isFinite(start) && start > NAVER_SEARCH_MAX_START) {
+    next.start = NAVER_SEARCH_MAX_START;
+    adjusted.push("start");
+  }
+  if (next.sort === "date") {
+    next.sort = "sim";
+    adjusted.push("sort");
+  }
+  return { params: next, adjusted };
+}
+
+const warnedAdjustments = new Set<string>();
+
 // 뉴스/블로그/웹문서 검색 등 GET + query string 기반 API 호출용 wrapper.
 export async function naverGetJson<T>(
   url: string,
@@ -64,7 +128,18 @@ export async function naverGetJson<T>(
   const credentials = getNaverCredentials();
   const target = new URL(url);
 
-  for (const [key, value] of Object.entries(options.params ?? {})) {
+  const normalized = normalizeNaverSearchParams(target.pathname, options.params ?? {});
+  if (normalized.adjusted.length > 0) {
+    const key = `${target.pathname}:${normalized.adjusted.join(",")}`;
+    if (!warnedAdjustments.has(key)) {
+      warnedAdjustments.add(key);
+      console.warn(
+        `⚠️ naverGetJson: ${target.pathname} 파라미터를 검색 API 규격에 맞췄다(${normalized.adjusted.join(", ")}) - 호출처를 고쳐야 한다`
+      );
+    }
+  }
+
+  for (const [key, value] of Object.entries(normalized.params)) {
     if (value === undefined) continue;
     target.searchParams.set(key, String(value));
   }
@@ -75,6 +150,40 @@ export async function naverGetJson<T>(
   });
 
   return handleNaverResponse<T>(response, target.pathname);
+}
+
+export type NaverSearchPageResponse<TItem> = { total?: number; items?: TItem[] };
+
+/**
+ * 검색 결과를 `wanted`건까지 20건씩 페이지를 넘겨 받는다(display 20 규격 대응). 최대 200건.
+ * 한 페이지가 20건보다 적게 오면(결과 끝) 거기서 멈춘다. 첫 페이지 실패는 던지고, 뒤 페이지 실패는
+ * 그때까지 받은 것으로 끝낸다.
+ */
+export async function naverSearchItems<TItem>(
+  url: string,
+  params: { query: string; sort?: "sim" } & Record<string, string | number | undefined>,
+  wanted: number,
+  options: { requestDelayMs?: number } = {}
+): Promise<TItem[]> {
+  const limit = Math.max(1, Math.min(NAVER_SEARCH_MAX_RESULTS, Math.floor(wanted)));
+  const items: TItem[] = [];
+  for (let start = 1; start <= NAVER_SEARCH_MAX_START && items.length < limit; start += NAVER_SEARCH_MAX_DISPLAY) {
+    const display = Math.min(NAVER_SEARCH_MAX_DISPLAY, limit - items.length);
+    if (start > 1 && options.requestDelayMs && options.requestDelayMs > 0) await sleep(options.requestDelayMs);
+    let page: TItem[];
+    try {
+      const body = await naverGetJson<NaverSearchPageResponse<TItem>>(url, {
+        params: { ...params, display, start: start > 1 ? start : undefined },
+      });
+      page = body.items ?? [];
+    } catch (error) {
+      if (start === 1) throw error;
+      break;
+    }
+    items.push(...page);
+    if (page.length < display) break;
+  }
+  return items;
 }
 
 // 검색어트렌드(DataLab) 등 POST + JSON body 기반 API 호출용 wrapper.

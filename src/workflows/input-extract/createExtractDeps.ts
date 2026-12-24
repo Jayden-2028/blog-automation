@@ -1,15 +1,14 @@
 // 실환경 ExtractDeps 조립(클라우드 웹훅 CLI와 맥 폴링 봇이 공유). 키는 env에서만 읽고 로그에 남기지 않는다.
-import { NAVER_API_HUB_BASE_URL, naverGetJson, stripNaverMarkup } from "../../services/search/naver/naverClient.js";
+import { NAVER_API_HUB_BASE_URL, naverSearchItems, stripNaverMarkup } from "../../services/search/naver/naverClient.js";
 import type { ExtractDeps, NewsSearchItem } from "./extractLinkSource.js";
 
-type NaverNewsResponse = { items?: Array<{ title: string; description: string; link: string; originallink: string }> };
+type NaverNewsItem = { title: string; description: string; link: string; originallink: string };
 
 /** 네이버 뉴스 검색 API(기존 키). 제목으로 같은 기사의 언론사 원문 링크(originallink)를 찾는 데 쓴다. */
 export async function searchNaverNews(query: string): Promise<NewsSearchItem[]> {
-  const body = await naverGetJson<NaverNewsResponse>(`${NAVER_API_HUB_BASE_URL}/search/v1/news`, {
-    params: { query, display: 30, sort: "sim" },
-  });
-  return (body.items ?? []).map((i) => ({
+  // 30건 = 20건씩 2쪽(2027-01-25 display 상한 20 규격).
+  const items = await naverSearchItems<NaverNewsItem>(`${NAVER_API_HUB_BASE_URL}/search/v1/news`, { query, sort: "sim" }, 30);
+  return items.map((i) => ({
     title: stripNaverMarkup(i.title),
     description: stripNaverMarkup(i.description),
     link: i.link,

@@ -51,7 +51,6 @@ import {
   type KinolightsPosterCache,
 } from "./kinolightsPosterGuard.js";
 import { defaultFetchPage, searchKinolightsStills } from "./searchKinolightsStills.js";
-import { searchNaverImages } from "./searchNaverImages.js";
 import { groupShotsAllowed } from "../../config/imageGroupShots.js";
 
 /** 구글 디스커버는 너비 1200px 이상을 큰 썸네일 조건으로 본다(docs/seo-guide.md). 그 아래는 경고만 한다. */
@@ -293,7 +292,7 @@ export type CollectWebImagesOptions = {
   jobId?: string | null;
   /**
    * 최신순 이미지 검색(2026-10-02). 기획이 `recency: today|recent`로 정한 자리에서만 한 번 더 돌려
-   * **맨 앞에** 섞는다. 기본은 네이버 `sort=date`. false면 생략(테스트).
+   * **맨 앞에** 섞는다. 기본은 꺼짐 - 네이버 최신순(`sort=date`)이 2027-01-25에 없어진다(2026-12-24). 주입하면 돈다.
    */
   searchRecentImages?: false | SearchImages;
   /** 기획이 자리마다 정한 최신성(2026-10-02). 없으면 `any`로 본다. */
@@ -1065,10 +1064,9 @@ export async function collectWebImages(
 
   // 자리마다 검색창에 친 결과를 후보로 먼저 모은다. 실패하면 빈 배열 - 에이전트가 직접 찾는다.
   const searchImages = options.searchImages === undefined ? createSearchImagesMerged(options.jobId) : options.searchImages;
-  const searchRecent =
-    options.searchRecentImages === undefined
-      ? (q: string) => searchNaverImages(q, undefined, "date")
-      : options.searchRecentImages;
+  // 최신순 보조 검색은 기본으로 끈다(2026-12-24) - 네이버 검색 API가 2027-01-25부터 최신순(sort=date)을
+  // 주지 않는다. 정확도순으로 바꾸면 위 searchImages와 같은 결과를 한 번 더 받을 뿐이다. 주입(테스트)만 남긴다.
+  const searchRecent = options.searchRecentImages === undefined ? false : options.searchRecentImages;
   // 검색창에서 미리 받아둔 후보(자리별). 에이전트가 고른 URL이 전부 막히면 여기서 건진다.
   const prefetched = new Map<number, ImageCandidate[]>();
 

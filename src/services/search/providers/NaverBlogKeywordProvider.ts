@@ -5,11 +5,12 @@ import {
   NAVER_API_HUB_BASE_URL,
   naverGetJson,
   parseCompactDate,
-  sleep,
   stripNaverMarkup,
 } from "../naver/naverClient.js";
 import {
   blogWindowVerdict,
+  DEFAULT_DAILY_WINDOW_CONCURRENCY,
+  mapWithConcurrency,
   paginateUntilWindow,
   type DailyWindowQueryStat,
   type NaverDailyWindowProviderOptions,
@@ -38,15 +39,15 @@ export type NaverBlogKeywordProviderOptions = {
   queries: string[];
   /** query -> category 매핑. 지정하지 않은 query는 DEFAULT_CATEGORY_BY_QUERY를 사용하고, 그것도 없으면 normalizeKeywords의 기본값으로 처리된다. */
   categoryByQuery?: Record<string, string>;
-  /** query당 가져올 블로그 개수 (Naver API display, 1~100). 기본 10. */
+  /** query당 가져올 블로그 개수 (Naver API display, 1~20 - 2027-01-25 규격). 기본 10. */
   displayPerQuery?: number;
-  /** "sim"(정확도) | "date"(최신순). 기본 "date". */
-  sort?: "sim" | "date";
+  /** 정렬. 2027-01-25부터 최신순(date)이 없어져 정확도순(sim)만 남는다. */
+  sort?: "sim";
   /** query 간 순차 호출 사이에 둘 지연 시간(ms). rate limit 보호용. 기본 150ms. */
   requestDelayMs?: number;
   /**
    * 지정하면 검색어마다 "최근 N시간 창"이 찰 때까지 페이지네이션한다(2026-11-25, 엔터 키워드 수집 전용 -
-   * naverDailyWindow.ts). 이때 displayPerQuery·sort는 무시하고 sort=date, display=100을 쓴다.
+   * naverDailyWindow.ts). 이때 displayPerQuery·sort는 무시하고 sort=sim, display=20을 쓴다(2027-01-25 규격).
    * 생략하면 기존 동작(display 1장) 그대로다 - 자료조사 수집 등 다른 경로는 넘기지 않는다.
    */
   dailyWindow?: NaverDailyWindowProviderOptions;
@@ -56,7 +57,7 @@ export class NaverBlogKeywordProvider implements KeywordProvider {
   private readonly queries: string[];
   private readonly categoryByQuery: Record<string, string>;
   private readonly displayPerQuery: number;
-  private readonly sort: "sim" | "date";
+  private readonly sort: "sim";
   private readonly requestDelayMs: number;
   private readonly dailyWindow: NaverDailyWindowProviderOptions | undefined;
   private readonly windowStats: DailyWindowQueryStat[] = [];
@@ -68,7 +69,7 @@ export class NaverBlogKeywordProvider implements KeywordProvider {
       ...options.categoryByQuery,
     };
     this.displayPerQuery = options.displayPerQuery ?? 10;
-    this.sort = options.sort ?? "date";
+    this.sort = options.sort ?? "sim";
     this.requestDelayMs = options.requestDelayMs ?? 150;
     this.dailyWindow = options.dailyWindow;
   }
@@ -79,34 +80,38 @@ export class NaverBlogKeywordProvider implements KeywordProvider {
   }
 
   async fetchKeywords(): Promise<RawKeyword[]> {
-    const rawKeywords: RawKeyword[] = [];
     const errors: string[] = [];
-
-    // query를 무제한 병렬 호출하지 않고 순차적으로 호출한다 (rate limit 보호).
-    for (let i = 0; i < this.queries.length; i++) {
-      const query = this.queries[i];
-
-      try {
-        const items = await this.searchBlog(query);
-        rawKeywords.push(...this.toRawKeywords(query, items));
-      } catch (error) {
-        // 개별 query 실패가 전체 workflow를 중단시키지 않도록 로그만 남기고 계속 진행한다.
-        // 단, 모든 query가 실패하면(예: credential 문제) 호출자가 알 수 있도록 마지막에 throw한다.
-        const message = error instanceof Error ? error.message : String(error);
-        errors.push(message);
-        console.error(`⚠️ NaverBlogKeywordProvider: "${query}" 검색 실패 -`, message);
-      }
-
-      if (i < this.queries.length - 1 && this.requestDelayMs > 0) {
-        await sleep(this.requestDelayMs);
-      }
-    }
+    // 기본은 query를 순차 호출한다(rate limit 보호). 하루 창 모드만 검색어 몇 개를 동시에 받는다 -
+    // 쪽이 많아 순차로는 작업 시한을 넘긴다(naverDailyWindow.concurrency).
+    const concurrency = this.dailyWindow ? this.dailyWindow.concurrency ?? DEFAULT_DAILY_WINDOW_CONCURRENCY : 1;
+    const perQuery = await mapWithConcurrency(
+      this.queries,
+      concurrency,
+      async (query) => {
+        try {
+          const items = await this.searchBlog(query);
+          return this.toRawKeywords(query, items);
+        } catch (error) {
+          // 개별 query 실패가 전체 workflow를 중단시키지 않도록 로그만 남기고 계속 진행한다.
+          // 단, 모든 query가 실패하면(예: credential 문제) 호출자가 알 수 있도록 마지막에 throw한다.
+          const message = error instanceof Error ? error.message : String(error);
+          errors.push(message);
+          console.error(`⚠️ NaverBlogKeywordProvider: "${query}" 검색 실패 -`, message);
+          return [] as RawKeyword[];
+        }
+      },
+      this.requestDelayMs
+    );
 
     if (this.queries.length > 0 && errors.length === this.queries.length) {
       throw new Error(`NaverBlogKeywordProvider: 모든 query 검색 실패 - ${errors[0]}`);
     }
 
-    return rawKeywords;
+    // 동시 처리로 검색어별 통계가 끝난 순서대로 쌓였다 - 입력 순서로 되돌린다.
+    const order = new Map(this.queries.map((query, index) => [query, index]));
+    this.windowStats.sort((a, b) => (order.get(a.query) ?? 0) - (order.get(b.query) ?? 0));
+
+    return perQuery.flat();
   }
 
   private async searchBlog(query: string): Promise<NaverBlogSearchItem[]> {
@@ -118,7 +123,7 @@ export class NaverBlogKeywordProvider implements KeywordProvider {
     query: string,
     start: number,
     display: number,
-    sort: "sim" | "date"
+    sort: "sim"
   ): Promise<NaverBlogSearchItem[]> {
     const body = await naverGetJson<NaverBlogSearchResponse>(NAVER_BLOG_SEARCH_URL, {
       params: {
@@ -138,7 +143,7 @@ export class NaverBlogKeywordProvider implements KeywordProvider {
   ): Promise<NaverBlogSearchItem[]> {
     const now = window.now ?? new Date();
     const result = await paginateUntilWindow<NaverBlogSearchItem>({
-      fetchPage: (start, display) => this.fetchPage(query, start, display, "date"),
+      fetchPage: (start, display) => this.fetchPage(query, start, display, "sim"),
       verdict: (item) => blogWindowVerdict(item.postdate, now, window.windowHours),
       maxDocs: window.maxDocsPerQuery,
       legacyKeepCount: window.legacyKeepCount,

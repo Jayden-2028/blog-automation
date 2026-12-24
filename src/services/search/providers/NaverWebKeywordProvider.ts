@@ -28,7 +28,7 @@ export type NaverWebKeywordProviderOptions = {
   queries: string[];
   /** query -> category 매핑. 지정하지 않은 query는 DEFAULT_CATEGORY_BY_QUERY를 사용하고, 그것도 없으면 normalizeKeywords의 기본값으로 처리된다. */
   categoryByQuery?: Record<string, string>;
-  /** query당 가져올 웹문서 개수 (Naver API display, 1~100). 기본 10. */
+  /** query당 가져올 웹문서 개수 (Naver API display, 1~20 - 2027-01-25 규격). 기본 10. */
   displayPerQuery?: number;
   /** query 간 순차 호출 사이에 둘 지연 시간(ms). rate limit 보호용. 기본 150ms. */
   requestDelayMs?: number;
