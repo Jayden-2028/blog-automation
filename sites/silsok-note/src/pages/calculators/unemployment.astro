@@ -1,0 +1,135 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+
+const faqs = [
+  {
+    q: "실업급여(구직급여) 1일 상한액과 하한액은 어떻게 적용되나요?",
+    a: "구직급여 1일 지급액은 퇴직 전 평균임금의 60%를 기준으로 산정하되, 법정 상한액과 최저임금의 80%(1일 8시간 기준) 하한액 범위 안으로 조정됩니다.",
+  },
+  {
+    q: "자진퇴사하면 무조건 실업급여를 못 받나요?",
+    a: "원칙적으로 비자발적 퇴사만 대상이지만, 임금체불·통근 곤란(왕복 3시간 이상)·질병·계약 만료 등 정당한 이직 사유가 인정되면 수급 가능합니다.",
+  },
+];
+
+const jsonLd = [
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: "실업급여 모의 계산기",
+    applicationCategory: "FinanceApplication",
+    operatingSystem: "All",
+    offers: { "@type": "Offer", price: "0", priceCurrency: "KRW" },
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: faqs.map((f) => ({
+      "@type": "Question",
+      name: f.q,
+      acceptedAnswer: { "@type": "Answer", text: f.a },
+    })),
+  },
+];
+---
+
+<BaseLayout
+  title="실업급여 모의 계산기 (구직급여액·수급일수)"
+  description="연령, 고용보험 가입기간, 최근 3개월 월급으로 1일 구직급여액과 총 예상 수령액을 즉시 계산하세요."
+  jsonLd={jsonLd}
+>
+  <article class="narrow" style="margin:0 auto">
+    <span class="badge" style="background:#0284C7">지원금·제도</span>
+    <h1 style="font-size:30px;margin:10px 0 8px">실업급여 모의 계산기</h1>
+    <p style="color:#475569;margin:0 0 18px">퇴직 전 월 평균급여(세전)와 고용보험 가입기간을 입력하면 예상 1일 지급액, 소정급여일수, 총 수령액을 바로 계산합니다.</p>
+
+    <div class="calc-box">
+      <div class="calc-grid">
+        <div>
+          <label for="u-age">퇴직 시 만 나이</label>
+          <select id="u-age">
+            <option value="under50">만 50세 미만</option>
+            <option value="over50">만 50세 이상 (또는 장애인)</option>
+          </select>
+        </div>
+        <div>
+          <label for="u-period">고용보험 가입기간</label>
+          <select id="u-period">
+            <option value="0">1년 미만</option>
+            <option value="1" selected>1년 이상 ~ 3년 미만</option>
+            <option value="3">3년 이상 ~ 5년 미만</option>
+            <option value="5">5년 이상 ~ 10년 미만</option>
+            <option value="10">10년 이상</option>
+          </select>
+        </div>
+        <div>
+          <label for="u-salary">최근 3개월 월 평균급여 (세전, 원)</label>
+          <input id="u-salary" type="number" min="0" step="100000" value="3200000" />
+        </div>
+      </div>
+
+      <div class="calc-result">
+        <div style="font-size:13px;font-weight:700;color:#64748b">예상 총 실업급여 수령액</div>
+        <div class="calc-kpi" id="u-total" style="color:#0284C7">0원</div>
+        <p class="calc-detail" id="u-detail"></p>
+      </div>
+    </div>
+
+    <div class="prose">
+      <h2>소정급여일수 기준표 (연령 × 가입기간)</h2>
+      <table>
+        <thead>
+          <tr><th>구분</th><th>1년 미만</th><th>1~3년</th><th>3~5년</th><th>5~10년</th><th>10년 이상</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>만 50세 미만</td><td>120일</td><td>150일</td><td>180일</td><td>210일</td><td>240일</td></tr>
+          <tr><td>만 50세 이상·장애인</td><td>120일</td><td>180일</td><td>210일</td><td>240일</td><td>270일</td></tr>
+        </tbody>
+      </table>
+      <div class="notice-box">
+        본 계산기는 <strong>1일 상한액 66,000원 / 하한액 64,192원</strong> 기준 모의 추정치입니다. 최종 수급 자격과 금액은 고용24 및 관할 고용센터 심사를 통해 확정됩니다.
+      </div>
+      <h2>자주 묻는 질문</h2>
+      {faqs.map((f) => (
+        <>
+          <h3>{f.q}</h3>
+          <p>{f.a}</p>
+        </>
+      ))}
+      <p><a href="/posts/2026-unemployment-benefit-eligibility-guide/"><strong>→ 실업급여 신청 조건 및 수급 절차 가이드 보기</strong></a></p>
+    </div>
+  </article>
+
+  <script is:inline>
+    (function () {
+      var ageEl = document.getElementById("u-age");
+      var perEl = document.getElementById("u-period");
+      var salEl = document.getElementById("u-salary");
+      var totEl = document.getElementById("u-total");
+      var detEl = document.getElementById("u-detail");
+      if (!ageEl || !perEl || !salEl || !totEl || !detEl) return;
+      var DAYS = {
+        under50: { 0: 120, 1: 150, 3: 180, 5: 210, 10: 240 },
+        over50: { 0: 120, 1: 180, 3: 210, 5: 240, 10: 270 }
+      };
+      var CAP = 66000;
+      var FLOOR = 64192;
+      function won(n) { return Math.round(n).toLocaleString("ko-KR") + "원"; }
+      function calc() {
+        var age = ageEl.value;
+        var per = perEl.value;
+        var monthly = Math.max(0, parseInt(salEl.value, 10) || 0);
+        var avgDaily = monthly / 30;
+        var rawDaily = avgDaily * 0.6;
+        var daily = Math.min(CAP, Math.max(FLOOR, rawDaily));
+        var days = DAYS[age][per] || 150;
+        var total = daily * days;
+        var note = rawDaily > CAP ? "(상한액 적용)" : rawDaily < FLOOR ? "(하한액 적용)" : "(평균임금 60% 적용)";
+        totEl.textContent = won(total);
+        detEl.textContent = "1일 구직급여액: " + won(daily) + " " + note + " · 소정급여일수: " + days + "일 · 월 환산(30일): 약 " + won(daily * 30);
+      }
+      [ageEl, perEl, salEl].forEach(function (el) { el.addEventListener("change", calc); el.addEventListener("input", calc); });
+      calc();
+    })();
+  </script>
+</BaseLayout>

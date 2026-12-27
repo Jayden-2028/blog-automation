@@ -1,0 +1,17 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { SITE } from "../config/site";
+---
+
+<BaseLayout title="개인정보처리방침" description={`${SITE.name} 개인정보처리방침 및 쿠키 안내`}>
+  <article class="narrow card prose" style="margin:0 auto">
+    <h1>개인정보처리방침</h1>
+    <p>{SITE.name}({SITE.englishName})은 이용자의 개인정보를 중요시하며 관련 법령을 준수합니다.</p>
+    <h2>1. 수집하는 개인정보</h2>
+    <p>본 사이트의 모든 계산기는 브라우저 내부(클라이언트 측)에서만 동작하며, 입력하신 급여·사용량·금액 등의 정보는 서버로 전송되거나 저장되지 않습니다.</p>
+    <h2>2. 쿠키 및 광고 서비스</h2>
+    <p>본 사이트는 방문 통계 분석 및 맞춤형 광고(Google AdSense 등) 제공을 위해 쿠키를 사용할 수 있습니다. 이용자는 브라우저 설정에서 쿠키 저장을 거부하거나 Google 광고 설정에서 맞춤 광고를 해제할 수 있습니다.</p>
+    <h2>3. 문의처</h2>
+    <p>개인정보 관련 문의는 <a href="/contact/">문의하기</a> 페이지를 통해 접수해 주세요.</p>
+  </article>
+</BaseLayout>

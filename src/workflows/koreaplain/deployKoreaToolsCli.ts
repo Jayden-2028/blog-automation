@@ -18,6 +18,35 @@ import {
 } from "./koreaToolsPages.js";
 import type { KoreaToolSpec } from "./koreaToolsPages.js";
 
+const PAGE_CALL_DELAY_MS = 3000;
+const RATE_LIMIT_BACKOFF_MS = [15_000, 30_000, 60_000];
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isRateLimitError(message: string): boolean {
+  return message.includes("429") || message.toLowerCase().includes("resource has been exhausted");
+}
+
+async function withRateLimitRetry<T extends { ok: boolean; error?: string }>(
+  label: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  for (let attempt = 0; attempt <= RATE_LIMIT_BACKOFF_MS.length; attempt++) {
+    const res = await fn();
+    if (res.ok) return res;
+    const errText = res.error ?? "";
+    if (!isRateLimitError(errText) || attempt === RATE_LIMIT_BACKOFF_MS.length) {
+      return res;
+    }
+    const waitMs = RATE_LIMIT_BACKOFF_MS[attempt];
+    console.warn(`⏳ [429 재시도 ${attempt + 1}/${RATE_LIMIT_BACKOFF_MS.length}] ${label} — ${waitMs / 1000}s 대기 후 재시도`);
+    await sleep(waitMs);
+  }
+  return fn();
+}
+
 async function main() {
   const apply = process.argv.includes("--apply");
   if (!KOREAPLAIN_BLOGGER_BLOG_ID) {
@@ -47,12 +76,16 @@ async function main() {
   const liveTools: Array<{ spec: KoreaToolSpec; url: string }> = [];
   const urlsToSubmit: string[] = [];
 
-  for (const spec of KOREA_TOOL_SPECS) {
+  for (let i = 0; i < KOREA_TOOL_SPECS.length; i++) {
+    if (i > 0) await sleep(PAGE_CALL_DELAY_MS);
+    const spec = KOREA_TOOL_SPECS[i];
     const existing = byTitle.get(spec.title.toLowerCase());
     const html = buildKoreaToolHtml(spec, existing?.url ? normalizeTkmUrl(existing.url) : undefined);
 
     if (existing) {
-      const patched = await blogger.patchPage(existing.id, spec.title, html);
+      const patched = await withRateLimitRetry(`UPDATE ${spec.title}`, () =>
+        blogger.patchPage(existing.id, spec.title, html)
+      );
       if (!patched.ok) {
         throw new Error(`페이지 갱신 실패 (${spec.title}): ${patched.error}`);
       }
@@ -61,7 +94,9 @@ async function main() {
       urlsToSubmit.push(url);
       console.log(`✅ [UPDATE] ${spec.title} → ${url}`);
     } else {
-      const created = await blogger.insertPage(spec.title, html);
+      const created = await withRateLimitRetry(`CREATE ${spec.title}`, () =>
+        blogger.insertPage(spec.title, html)
+      );
       if (!created.ok) {
         throw new Error(`페이지 생성 실패 (${spec.title}): ${created.error}`);
       }
@@ -73,16 +108,21 @@ async function main() {
   }
 
   // 허브 페이지 배포
+  await sleep(PAGE_CALL_DELAY_MS);
   const hubHtml = buildKoreaToolsHubHtml(liveTools);
   const existingHub = byTitle.get(KOREA_TOOLS_HUB_TITLE.toLowerCase());
   let hubUrl = "";
   if (existingHub) {
-    const patched = await blogger.patchPage(existingHub.id, KOREA_TOOLS_HUB_TITLE, hubHtml);
+    const patched = await withRateLimitRetry(`UPDATE ${KOREA_TOOLS_HUB_TITLE}`, () =>
+      blogger.patchPage(existingHub.id, KOREA_TOOLS_HUB_TITLE, hubHtml)
+    );
     if (!patched.ok) throw new Error(`허브 페이지 갱신 실패: ${patched.error}`);
     hubUrl = normalizeTkmUrl(existingHub.url);
     console.log(`✅ [UPDATE] ${KOREA_TOOLS_HUB_TITLE} → ${hubUrl}`);
   } else {
-    const created = await blogger.insertPage(KOREA_TOOLS_HUB_TITLE, hubHtml);
+    const created = await withRateLimitRetry(`CREATE ${KOREA_TOOLS_HUB_TITLE}`, () =>
+      blogger.insertPage(KOREA_TOOLS_HUB_TITLE, hubHtml)
+    );
     if (!created.ok) throw new Error(`허브 페이지 생성 실패: ${created.error}`);
     hubUrl = normalizeTkmUrl(created.page.url);
     console.log(`✅ [CREATE] ${KOREA_TOOLS_HUB_TITLE} → ${hubUrl}`);

@@ -1,0 +1,17 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { SITE } from "../config/site";
+---
+
+<BaseLayout title="사이트 소개" description={`${SITE.name} 운영 목적과 콘텐츠 제작 원칙 안내`}>
+  <article class="narrow card prose" style="margin:0 auto">
+    <h1>{SITE.name} ({SITE.englishName}) 소개</h1>
+    <p><strong>{SITE.name}</strong>은 한국의 세금·환급, 정부 지원금·제도, 통신·공과금 등 생활 고정비를 어려운 용어 없이 <strong>직접 작동하는 계산기와 공식 기준표</strong>로 정리하는 생활 금융 유틸리티 블로그입니다.</p>
+    <h2>콘텐츠 제작 원칙</h2>
+    <ul>
+      <li><strong>공식 출처 우선:</strong> 국세청, 고용24, 한국전력공사, 과학기술정보통신부 등 공식 기준만 바탕으로 작성합니다.</li>
+      <li><strong>계산기·표 중심 구성:</strong> 긴 설명 대신 직접 수치를 입력해 결과를 확인하고 바로 실행할 수 있도록 돕습니다.</li>
+      <li><strong>투명한 기준일 표기:</strong> 모든 기준표와 계산기는 적용 연도와 개정 시점을 함께 안내합니다.</li>
+    </ul>
+  </article>
+</BaseLayout>

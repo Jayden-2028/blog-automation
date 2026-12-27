@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1350" width="1080" height="1350">
+  <rect width="1080" height="1350" fill="#FAF8F4"/>
+  <rect width="1080" height="210" fill="#0C4A6E"/>
+  <text x="56" y="72" font-family="sans-serif" font-size="24" font-weight="800" fill="#BAE6FD">지원금·제도 · 실속계산서</text>
+  <text x="56" y="132" font-family="sans-serif" font-size="44" font-weight="900" fill="#FFFFFF">실업급여 신청 절차 4단계</text>
+  <text x="56" y="176" font-family="sans-serif" font-size="26" font-weight="600" fill="#E0F2FE">퇴직 후 지체 없이 순서대로 진행하세요</text>
+
+  <rect x="56" y="256" width="968" height="168" rx="22" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+  <circle cx="128" cy="340" r="40" fill="#0284C7"/>
+  <text x="128" y="352" font-family="sans-serif" font-size="34" font-weight="900" fill="#FFFFFF" text-anchor="middle">1</text>
+  <text x="196" y="330" font-family="sans-serif" font-size="32" font-weight="900" fill="#0F172A">이직확인서·상실신고 확인</text>
+  <text x="196" y="376" font-family="sans-serif" font-size="24" font-weight="600" fill="#475569">이전 직장 처리 완료 여부를 고용24에서 확인</text>
+
+  <rect x="56" y="452" width="968" height="168" rx="22" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+  <circle cx="128" cy="536" r="40" fill="#0284C7"/>
+  <text x="128" y="548" font-family="sans-serif" font-size="34" font-weight="900" fill="#FFFFFF" text-anchor="middle">2</text>
+  <text x="196" y="526" font-family="sans-serif" font-size="32" font-weight="900" fill="#0F172A">워크넷(고용24) 구직등록</text>
+  <text x="196" y="572" font-family="sans-serif" font-size="24" font-weight="600" fill="#475569">이력서 등록 후 온라인 구직신청 버튼 클릭</text>
+
+  <rect x="56" y="648" width="968" height="168" rx="22" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+  <circle cx="128" cy="732" r="40" fill="#0284C7"/>
+  <text x="128" y="744" font-family="sans-serif" font-size="34" font-weight="900" fill="#FFFFFF" text-anchor="middle">3</text>
+  <text x="196" y="722" font-family="sans-serif" font-size="32" font-weight="900" fill="#0F172A">온라인 수급자격 신청교육 이수</text>
+  <text x="196" y="768" font-family="sans-serif" font-size="24" font-weight="600" fill="#475569">교육 완료 후 14일 이내 고용센터 방문 신청</text>
+
+  <rect x="56" y="844" width="968" height="168" rx="22" fill="#FFFFFF" stroke="#0284C7" stroke-width="3"/>
+  <circle cx="128" cy="928" r="40" fill="#0C4A6E"/>
+  <text x="128" y="940" font-family="sans-serif" font-size="34" font-weight="900" fill="#FFFFFF" text-anchor="middle">4</text>
+  <text x="196" y="918" font-family="sans-serif" font-size="32" font-weight="900" fill="#0F172A">구직활동 인증 및 실업급여 수령</text>
+  <text x="196" y="964" font-family="sans-serif" font-size="24" font-weight="600" fill="#475569">1일 64,192~66,000원 × 120~270일 지급</text>
+
+  <rect x="56" y="1064" width="968" height="128" rx="20" fill="#E0F2FE"/>
+  <text x="96" y="1120" font-family="sans-serif" font-size="26" font-weight="900" fill="#0C4A6E">핵심 기준: 퇴직 전 18개월 중 피보험단위기간 180일 이상</text>
+  <text x="96" y="1162" font-family="sans-serif" font-size="23" font-weight="600" fill="#0369A1">퇴직 다음 날부터 12개월 이내에 소정급여일수 소진을 마쳐야 합니다.</text>
+  <text x="1024" y="1300" font-family="sans-serif" font-size="22" font-weight="800" fill="#334155" text-anchor="end">실속계산서 · SilSok Note</text>
+</svg>

@@ -1,0 +1,62 @@
+---
+import { getCollection } from "astro:content";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { CATEGORIES, CALCULATORS } from "../../config/site";
+
+export async function getStaticPaths() {
+  return CATEGORIES.map((cat) => ({
+    params: { slug: cat.slug },
+    props: { category: cat },
+  }));
+}
+
+const { category } = Astro.props;
+const allPosts = await getCollection("posts");
+const posts = allPosts
+  .filter((p) => p.data.category === category.slug)
+  .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
+const relatedCalcs = CALCULATORS.filter((c) => c.category === category.slug);
+---
+
+<BaseLayout title={category.name} description={category.description}>
+  <section class="hero" style={`background:${category.bgSoft};border-color:${category.accent}44`}>
+    <span class="badge" style={`background:${category.accent}`}>카테고리</span>
+    <h1>{category.name}</h1>
+    <p>{category.description}</p>
+  </section>
+
+  {relatedCalcs.length > 0 && (
+    <>
+      <div class="section-head">
+        <h2>관련 계산기</h2>
+      </div>
+      <div class="grid-2">
+        {relatedCalcs.map((calc) => (
+          <a href={`/calculators/${calc.slug}/`} class="card" style="text-decoration:none">
+            <h3 style={`margin:0 0 6px;color:${category.accent}`}>{calc.title} →</h3>
+            <p style="font-size:14px;color:#475569;margin:0">{calc.summary}</p>
+          </a>
+        ))}
+      </div>
+    </>
+  )}
+
+  <div class="section-head">
+    <h2>가이드 목록 ({posts.length}편)</h2>
+  </div>
+  {posts.length === 0 ? (
+    <div class="card">준비 중인 콘텐츠가 곧 업데이트됩니다.</div>
+  ) : (
+    <div class="grid-2">
+      {posts.map((post) => (
+        <a href={`/posts/${post.slug}/`} class="card" style="text-decoration:none">
+          <div style="font-size:12px;color:#64748b;font-weight:700;margin-bottom:6px">
+            {post.data.pubDate.toISOString().slice(0, 10)}
+          </div>
+          <h3 style="margin:0 0 8px;font-size:19px">{post.data.title}</h3>
+          <p style="font-size:14px;color:#475569;margin:0">{post.data.description}</p>
+        </a>
+      ))}
+    </div>
+  )}
+</BaseLayout>

@@ -1,0 +1,88 @@
+---
+import "../styles/global.css";
+import { CATEGORIES, SITE } from "../config/site";
+
+export interface Props {
+  title: string;
+  description?: string;
+  canonicalPath?: string;
+  ogType?: "website" | "article";
+  jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>;
+}
+
+const {
+  title,
+  description = SITE.description,
+  canonicalPath = Astro.url.pathname,
+  ogType = "website",
+  jsonLd,
+} = Astro.props;
+
+const siteBase = (Astro.site?.toString() ?? SITE.defaultUrl).replace(/\/$/, "");
+const canonicalUrl = `${siteBase}${canonicalPath.startsWith("/") ? canonicalPath : `/${canonicalPath}`}`;
+const fullTitle = title === SITE.name ? `${SITE.name} (${SITE.englishName}) — ${SITE.tagline}` : `${title} | ${SITE.name}`;
+const ldList = Array.isArray(jsonLd) ? jsonLd : jsonLd ? [jsonLd] : [];
+---
+
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonicalUrl} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="alternate" type="application/rss+xml" title={`${SITE.name} RSS`} href="/rss.xml" />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content={ogType} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:site_name" content={SITE.name} />
+    <meta property="og:locale" content="ko_KR" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={fullTitle} />
+    <meta name="twitter:description" content={description} />
+    {ldList.map((schema) => (
+      <script type="application/ld+json" set:html={JSON.stringify(schema)} />
+    ))}
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a href="/" class="brand">
+          <span>{SITE.name}</span>
+          <span class="brand-sub">{SITE.englishName}</span>
+        </a>
+        <nav class="site-nav" aria-label="주요 메뉴">
+          <a href="/calculators/" class="nav-link cta">무료 계산기</a>
+          {CATEGORIES.map((cat) => (
+            <a href={`/category/${cat.slug}/`} class="nav-link">{cat.name}</a>
+          ))}
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <div class="container">
+        <slot />
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <strong>{SITE.name} ({SITE.englishName})</strong> · 생활 금융·세금·지원금·고정비 실전 계산 가이드
+          <div style="margin-top:4px">© {new Date().getFullYear()} {SITE.name}. 본 사이트의 계산 결과는 참고용 모의 추정치입니다.</div>
+        </div>
+        <div class="footer-links">
+          <a href="/about/">소개</a>
+          <a href="/privacy/">개인정보처리방침</a>
+          <a href="/disclaimer/">면책조항</a>
+          <a href="/contact/">문의하기</a>
+          <a href="/rss.xml">RSS</a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

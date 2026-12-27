@@ -1,0 +1,113 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+
+const faqs = [
+  {
+    q: "퇴직금은 최소 며칠 이상 일해야 받을 수 있나요?",
+    a: "계속 근로기간이 1년(365일) 이상이고, 4주 평균 1주 소정근로시간이 15시간 이상인 근로자에게 지급됩니다.",
+  },
+  {
+    q: "상여금과 연차수당도 퇴직금에 포함되나요?",
+    a: "네. 퇴직 전 1년간 받은 연간 상여금과 미사용 연차수당(전년도 발생분)의 3/12(3개월분)를 평균임금 산정에 합산합니다.",
+  },
+];
+
+const jsonLd = [
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: "퇴직금 계산기",
+    applicationCategory: "FinanceApplication",
+    operatingSystem: "All",
+    offers: { "@type": "Offer", price: "0", priceCurrency: "KRW" },
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: faqs.map((f) => ({
+      "@type": "Question",
+      name: f.q,
+      acceptedAnswer: { "@type": "Answer", text: f.a },
+    })),
+  },
+];
+---
+
+<BaseLayout
+  title="퇴직금 계산기 (평균임금·상여금·연차수당 반영)"
+  description="재직일수, 최근 3개월 월급, 연간 상여금 및 연차수당을 입력해 예상 퇴직금(세전)을 계산합니다."
+  jsonLd={jsonLd}
+>
+  <article class="narrow" style="margin:0 auto">
+    <span class="badge" style="background:#0284C7">지원금·제도</span>
+    <h1 style="font-size:30px;margin:10px 0 8px">퇴직금 계산기</h1>
+    <p style="color:#475569;margin:0 0 18px">근로기준법 표준 산식(1일 평균임금 × 30일 × 재직일수 ÷ 365)으로 예상 퇴직금(세전)을 계산합니다.</p>
+
+    <div class="calc-box">
+      <div class="calc-grid">
+        <div>
+          <label for="s-years">재직기간 (년)</label>
+          <input id="s-years" type="number" min="1" max="40" step="0.5" value="3" />
+        </div>
+        <div>
+          <label for="s-pay">최근 3개월 급여 합계 (세전, 원)</label>
+          <input id="s-pay" type="number" min="0" step="100000" value="9600000" />
+        </div>
+        <div>
+          <label for="s-bonus">연간 상여금 총액 (원)</label>
+          <input id="s-bonus" type="number" min="0" step="100000" value="2400000" />
+        </div>
+        <div>
+          <label for="s-leave">연차수당 (원)</label>
+          <input id="s-leave" type="number" min="0" step="50000" value="500000" />
+        </div>
+      </div>
+
+      <div class="calc-result">
+        <div style="font-size:13px;font-weight:700;color:#64748b">예상 퇴직금 (세전)</div>
+        <div class="calc-kpi" id="s-total" style="color:#0284C7">0원</div>
+        <p class="calc-detail" id="s-detail"></p>
+      </div>
+    </div>
+
+    <div class="prose">
+      <div class="notice-box">
+        실제 수령 시에는 퇴직소득세가 원천징수됩니다. IRP 계좌로 수령해 연금으로 수령하면 퇴직소득세의 30~40%를 절감할 수 있습니다.
+      </div>
+      <h2>자주 묻는 질문</h2>
+      {faqs.map((f) => (
+        <>
+          <h3>{f.q}</h3>
+          <p>{f.a}</p>
+        </>
+      ))}
+    </div>
+  </article>
+
+  <script is:inline>
+    (function () {
+      var yEl = document.getElementById("s-years");
+      var pEl = document.getElementById("s-pay");
+      var bEl = document.getElementById("s-bonus");
+      var lEl = document.getElementById("s-leave");
+      var tEl = document.getElementById("s-total");
+      var dEl = document.getElementById("s-detail");
+      if (!yEl || !pEl || !bEl || !lEl || !tEl || !dEl) return;
+      function won(n) { return Math.round(n).toLocaleString("ko-KR") + "원"; }
+      function calc() {
+        var years = Math.max(0, parseFloat(yEl.value) || 0);
+        var days = Math.round(years * 365);
+        var pay3m = Math.max(0, parseInt(pEl.value, 10) || 0);
+        var bonus = Math.max(0, parseInt(bEl.value, 10) || 0);
+        var leave = Math.max(0, parseInt(lEl.value, 10) || 0);
+        var total3m = pay3m + bonus * (3 / 12) + leave * (3 / 12);
+        var avgDaily = total3m / 91;
+        var severance = days >= 365 ? avgDaily * 30 * (days / 365) : 0;
+        tEl.textContent = days >= 365 ? won(severance) : "0원 (1년 미만)";
+        dEl.textContent = "재직일수: " + days + "일 · 3개월 산정 임금: " + won(total3m) + " · 1일 평균임금: " + won(avgDaily);
+      }
+      [yEl, pEl, bEl, lEl].forEach(function (el) { el.addEventListener("input", calc); el.addEventListener("change", calc); });
+      calc();
+    })();
+  </script>
+</BaseLayout>

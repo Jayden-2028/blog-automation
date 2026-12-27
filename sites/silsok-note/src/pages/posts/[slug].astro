@@ -1,0 +1,110 @@
+---
+import { getCollection } from "astro:content";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { CALCULATORS, SITE, getCategoryMeta } from "../../config/site";
+
+export async function getStaticPaths() {
+  const posts = await getCollection("posts");
+  return posts.map((post) => ({
+    params: { slug: post.slug },
+    props: { post },
+  }));
+}
+
+const { post } = Astro.props;
+const { Content } = await post.render();
+const cat = getCategoryMeta(post.data.category);
+const linkedCalc = post.data.calculatorSlug
+  ? CALCULATORS.find((c) => c.slug === post.data.calculatorSlug)
+  : undefined;
+
+const siteBase = (Astro.site?.toString() ?? SITE.defaultUrl).replace(/\/$/, "");
+const postUrl = `${siteBase}/posts/${post.slug}/`;
+
+const jsonLd: Array<Record<string, unknown>> = [
+  {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    headline: post.data.title,
+    description: post.data.description,
+    datePublished: post.data.pubDate.toISOString(),
+    dateModified: (post.data.updatedDate ?? post.data.pubDate).toISOString(),
+    author: { "@type": "Organization", name: SITE.author },
+    publisher: { "@type": "Organization", name: SITE.name },
+    mainEntityOfPage: { "@type": "WebPage", "@id": postUrl },
+  },
+];
+
+if (post.data.faqs.length > 0) {
+  jsonLd.push({
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: post.data.faqs.map((f) => ({
+      "@type": "Question",
+      name: f.q,
+      acceptedAnswer: { "@type": "Answer", text: f.a },
+    })),
+  });
+}
+---
+
+<BaseLayout
+  title={post.data.title}
+  description={post.data.description}
+  ogType="article"
+  jsonLd={jsonLd}
+>
+  <article class="narrow card" style="margin:0 auto;padding:28px">
+    <div style="margin-bottom:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <a href={`/category/${cat.slug}/`} class="badge" style={`background:${cat.accent};text-decoration:none`}>{cat.name}</a>
+      <span style="font-size:13px;color:#64748b">
+        발행 {post.data.pubDate.toISOString().slice(0, 10)} · {SITE.author}
+      </span>
+    </div>
+
+    <h1 style="font-size:clamp(24px,3.6vw,32px);line-height:1.28;margin:0 0 12px;letter-spacing:-0.02em">
+      {post.data.title}
+    </h1>
+    <p style="font-size:16px;color:#475569;margin:0 0 18px">{post.data.description}</p>
+
+    {post.data.summaryBullets.length > 0 && (
+      <div class="tldr-box">
+        <div style="font-size:13px;font-weight:900;color:#065F46;margin-bottom:8px">3줄 핵심 요약</div>
+        <ul style="margin:0;padding-left:18px;font-size:15px;color:#064E3B">
+          {post.data.summaryBullets.map((b) => (
+            <li style="margin-bottom:4px">{b}</li>
+          ))}
+        </ul>
+      </div>
+    )}
+
+    {linkedCalc && (
+      <div style={`background:${cat.bgSoft};border:1px solid ${cat.accent}55;border-radius:14px;padding:16px 18px;margin:18px 0;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap`}>
+        <div>
+          <div style="font-size:13px;font-weight:800;color:#334155">직접 계산해 보기</div>
+          <div style="font-size:16px;font-weight:900;color:#0F172A">{linkedCalc.title}</div>
+        </div>
+        <a href={`/calculators/${linkedCalc.slug}/`} class="btn" style={`background:${cat.accent};color:#fff`}>바로 계산하기 →</a>
+      </div>
+    )}
+
+    <div class="prose">
+      {post.data.heroImage && (
+        <img src={post.data.heroImage} alt={`${post.data.title} 요약 인포그래픽`} width="1080" height="1350" loading="lazy" />
+      )}
+      <Content />
+
+      {post.data.faqs.length > 0 && (
+        <>
+          <h2>자주 묻는 질문 (FAQ)</h2>
+          {post.data.faqs.map((f) => (
+            <>
+              <h3>{f.q}</h3>
+              <p>{f.a}</p>
+            </>
+          ))}
+        </>
+      )}
+    </div>
+  </article>
+</BaseLayout>
