@@ -1,12 +1,17 @@
 /**
  * 실속계산서 (SilSok Note) 승인 기반 콘텐츠 파이프라인 CLI.
- * - mode=propose : 기존 발행 글과 중복되지 않는 3대 필러 키워드 5개를 뽑아 텔레그램(기존 소셜 봇 기본)으로 제안
+ * - mode=propose : 기존 발행 글과 중복되지 않는 3대 필러 키워드 5개를
+ *                  헤더 1건 + 개별 카드 5건(인라인 [✅ 초안 작성][⏭ 건너뛰기] 버튼 포함)으로 텔레그램 발송
  * - mode=draft   : 승인된 키워드로 Gemini 원고(Markdown + frontmatter + 표 + 단계 + FAQ)를 생성해
- *                  draft/silsok-<slug> 브랜치에 커밋하고 PR을 열어 텔레그램으로 승인 링크를 전송
+ *                  draft/silsok-<slug> 브랜치에 커밋하고 PR을 열어 핵심 요약 + [🚀 바로 발행][🗑 반려][전문 보기] 버튼 전송
+ * - mode=publish : PR을 squash merge(--delete-branch)하고 silsok-deploy.yml을 명시 호출해 자동 배포 후 텔레그램 알림
+ * - mode=reject  : 열린 PR을 닫고(--delete-branch) 텔레그램 완료 알림
  *
  * 사용:
  *   npm run silsok:pipeline -- --mode propose [--dry-run]
  *   npm run silsok:pipeline -- --mode draft --keyword "청년월세 지원" --category benefits [--slug youth-rent-support] [--dry-run]
+ *   npm run silsok:pipeline -- --mode publish --pr 123 [--dry-run]
+ *   npm run silsok:pipeline -- --mode reject --pr 123 [--dry-run]
  */
 
 import "dotenv/config";
@@ -15,142 +20,19 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+import { dispatchGithubWorkflow } from "../../services/github/dispatchWorkflow.js";
 import { runGeminiText } from "../../services/llm/runGeminiText.js";
-
-type SilSokCategory = "tax-refund" | "benefits" | "fixed-costs";
-
-type SeedTopic = {
-  keyword: string;
-  category: SilSokCategory;
-  slug: string;
-  calculatorSlug?: string;
-  angle: string;
-};
-
-const CATEGORY_LABELS: Record<SilSokCategory, string> = {
-  "tax-refund": "세금·환급",
-  benefits: "지원금·제도",
-  "fixed-costs": "고정비·비교",
-};
-
-const SEED_POOL: SeedTopic[] = [
-  // 세금·환급
-  {
-    keyword: "연말정산 월세 세액공제 조건 한도 서류",
-    category: "tax-refund",
-    slug: "year-end-tax-rent-deduction",
-    angle: "총급여 기준 공제율·한도와 확정일자 없이도 신청 가능한 조건 정리",
-  },
-  {
-    keyword: "종합소득세 5월 신고 프리랜서 3.3% 환급",
-    category: "tax-refund",
-    slug: "freelancer-tax-refund-guide",
-    angle: "단순경비율 vs 기준경비율, 홈택스 모두채움 환급 절차",
-  },
-  {
-    keyword: "국세 지방세 환급금 숨은 돈 조회 신청",
-    category: "tax-refund",
-    slug: "unclaimed-tax-refund-lookup",
-    angle: "홈택스·위택스·정부24 3분 조회와 환급 계좌 등록 체크리스트",
-  },
-  {
-    keyword: "연금저축 IRP 세액공제 한도 900만원 전략",
-    category: "tax-refund",
-    slug: "irp-pension-savings-tax-credit",
-    angle: "총급여 5,500만원 기준 공제율 차이와 중도해지 주의점",
-  },
-  {
-    keyword: "의료비 세액공제 실손보험 차감 계산법",
-    category: "tax-refund",
-    slug: "medical-expense-tax-deduction",
-    angle: "총급여 3% 문턱 계산과 안경·산후조리원·치과 공제 체크",
-  },
-  {
-    keyword: "근로장려금 반기 신청 조건 지급일 계산",
-    category: "tax-refund",
-    slug: "eitc-eligibility-payment-guide",
-    angle: "단독·홑벌이·맞벌이 소득·재산 요건과 정기 vs 반기 차이",
-  },
-  // 지원금·제도
-  {
-    keyword: "퇴직금 계산 기준 평균임금 통상임금 차이",
-    category: "benefits",
-    slug: "severance-pay-calculation-guide",
-    calculatorSlug: "severance",
-    angle: "상여금·연차수당 반영 공식과 1년 미만·주15시간 주의사항",
-  },
-  {
-    keyword: "K-패스 기후동행카드 교통비 비교 손익분기점",
-    category: "benefits",
-    slug: "kpass-vs-climate-card-breakeven",
-    angle: "월 이용 횟수·청년·경기/인천 거주자별 유리한 카드 계산",
-  },
-  {
-    keyword: "건강보험 피부양자 탈락 조건 지역가입자 보험료",
-    category: "benefits",
-    slug: "nhis-dependent-eligibility-guide",
-    angle: "소득 2,000만원·재산 5.4억 기준과 임의계속가입 활용법",
-  },
-  {
-    keyword: "국민연금 조기수령 vs 연기연금 손익분기 나이",
-    category: "benefits",
-    slug: "national-pension-early-vs-delayed",
-    angle: "연 6% 감액 vs 7.2% 증액 기준 손익분기 나이 시뮬레이션",
-  },
-  {
-    keyword: "청년도약계좌 중도해지 조건 정부기여금 유지",
-    category: "benefits",
-    slug: "youth-leap-account-guide",
-    angle: "3년 이상 유지 시 비과세·기여금 혜택과 갈아타기 체크",
-  },
-  {
-    keyword: "실업급여 자진퇴사 인정 사유 증빙 서류",
-    category: "benefits",
-    slug: "unemployment-voluntary-resignation",
-    calculatorSlug: "unemployment",
-    angle: "임금체불·통근 왕복 3시간·권고사직 증빙 체크리스트",
-  },
-  // 고정비·비교
-  {
-    keyword: "주택용 전기요금 누진세 구간 절약 방법",
-    category: "fixed-costs",
-    slug: "residential-electricity-progressive-rate",
-    calculatorSlug: "electricity",
-    angle: "하계 vs 기타 계절 누진 구간과 에어컨·제습기 월 요금 체감 계산",
-  },
-  {
-    keyword: "OTT 구독료 할인 가족공유 요금제 비교",
-    category: "fixed-costs",
-    slug: "ott-subscription-cost-comparison",
-    angle: "넷플릭스·디즈니+·유튜브 프리미엄 결합·통신사 할인 비교",
-  },
-  {
-    keyword: "자동차보험 다이렉트 특약 할인 마일리지 정리",
-    category: "fixed-costs",
-    slug: "direct-car-insurance-discount-tips",
-    angle: "주행거리·블랙박스·티맵 안전운전·자녀할인 중복 체크",
-  },
-  {
-    keyword: "신용카드 연회비 대비 고정비 할인 카드 고르는 법",
-    category: "fixed-costs",
-    slug: "fixed-cost-discount-card-guide",
-    angle: "공과금·통신비·관리비 실적 인정 여부와 피킹률 계산법",
-  },
-  {
-    keyword: "생성형 AI 유료 구독료 비교 챗GPT 클로드 제미나이",
-    category: "fixed-costs",
-    slug: "ai-subscription-plan-comparison",
-    angle: "월 $20 요금제별 한도·강점과 가족·직장 중복 지출 줄이는 기준",
-  },
-  {
-    keyword: "전월세 대출 이자 절감 갈아타기 체크리스트",
-    category: "fixed-costs",
-    slug: "jeonse-loan-refinance-checklist",
-    angle: "중도상환수수료 손익분기점과 우대금리 항목 점검",
-  },
-];
+import type { SilSokInlineKeyboard } from "./silsokTelegramHandler.js";
+import {
+  CATEGORY_LABELS,
+  SEED_POOL,
+  inferCalculatorSlug,
+  type SeedTopic,
+  type SilSokCategory,
+} from "./silsokTopics.js";
 
 const POSTS_DIR = path.resolve(process.cwd(), "sites/silsok-note/src/content/posts");
+const SITE_URL = process.env.SILSOK_SITE_URL?.trim() || "https://silsok-note.pages.dev";
 
 function getArg(flag: string): string | undefined {
   const idx = process.argv.indexOf(flag);
@@ -176,7 +58,7 @@ function resolveTelegramCredentials(): { token: string; chatId: string; source: 
   return null;
 }
 
-async function sendTelegramHtml(html: string): Promise<boolean> {
+async function sendTelegramHtml(html: string, replyMarkup?: SilSokInlineKeyboard): Promise<boolean> {
   const creds = resolveTelegramCredentials();
   if (!creds) {
     console.warn("⚠️ 텔레그램 토큰/채팅 ID가 없어 알림 전송을 건너뜁니다.");
@@ -190,6 +72,7 @@ async function sendTelegramHtml(html: string): Promise<boolean> {
       text: html,
       parse_mode: "HTML",
       disable_web_page_preview: true,
+      ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
     }),
   });
   if (!res.ok) {
@@ -263,21 +146,23 @@ function sanitizeSlug(raw: string): string {
   return cleaned || `guide-${Date.now()}`;
 }
 
-function inferCalculatorSlug(category: SilSokCategory, keyword: string): string | undefined {
-  if (keyword.includes("실업급여")) return "unemployment";
-  if (keyword.includes("퇴직금")) return "severance";
-  if (keyword.includes("전기요금") || keyword.includes("누진세")) return "electricity";
-  if (keyword.includes("알뜰폰") || keyword.includes("통신")) return "telecom";
-  if (keyword.includes("카드") && keyword.includes("소득공제")) return "year-end-tax";
-  if (category === "tax-refund") return "year-end-tax";
-  if (category === "fixed-costs" && keyword.includes("요금")) return "electricity";
-  return undefined;
-}
-
 function extractMarkdownFromResponse(raw: string): string {
   const trimmed = raw.trim();
   const fenced = trimmed.match(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/i);
   return fenced ? fenced[1].trim() : trimmed;
+}
+
+function extractSummaryBullets(markdown: string): string[] {
+  const secondDelim = markdown.indexOf("\n---", 4);
+  if (!markdown.startsWith("---\n") || secondDelim === -1) return [];
+  const fm = markdown.slice(4, secondDelim);
+  const blockMatch = /^summaryBullets:\s*\n((?:\s*-\s*.+\n?)+)/m.exec(fm);
+  if (!blockMatch) return [];
+  return blockMatch[1]
+    .split("\n")
+    .map((line) => line.replace(/^\s*-\s*/, "").replace(/^"(.*)"$/, "$1").replace(/^'(.*)'$/, "$1").trim())
+    .filter(Boolean)
+    .slice(0, 3);
 }
 
 function validateGeneratedPost(content: string): { ok: true; title: string } | { ok: false; error: string } {
@@ -342,28 +227,65 @@ faqs:
 5. 과장 광고, 이모지 남발, AI 말투("결론적으로", "요약하자면")를 쓰지 마세요.`;
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function runPropose(dryRun: boolean): Promise<void> {
   const { picks, counts } = pickProposals(5);
-  const lines = [
+  const header = [
     "📊 <b>[실속계산서] 이번 회차 키워드 제안</b>",
     `현황: 세금·환급 ${counts["tax-refund"]} · 지원금·제도 ${counts.benefits} · 고정비·비교 ${counts["fixed-costs"]}`,
     "",
-  ];
-  picks.forEach((p, idx) => {
-    lines.push(`${idx + 1}. <b>[${CATEGORY_LABELS[p.category]}]</b> ${escapeHtml(p.keyword)}`);
-    lines.push(`   ↳ ${escapeHtml(p.angle)}`);
-  });
-  lines.push("");
-  lines.push("승인 후 GitHub Actions <code>silsok-pipeline</code>에서 <code>mode=draft</code>로 실행하면 PR 초안이 생성됩니다.");
-  const message = lines.join("\n");
-  console.log(message);
+    "아래 카드에서 <b>[✅ 초안 작성]</b>을 누르면 Gemini가 원고 PR을 만들어 드립니다.",
+    "직접 주제를 쓰려면: <code>/silsok 원하는 키워드</code>",
+    "새 제안 받기: <code>/silsok</code>",
+  ].join("\n");
+
+  console.log(header);
   if (!dryRun) {
-    await sendTelegramHtml(message);
+    await sendTelegramHtml(header);
+  }
+
+  for (let i = 0; i < picks.length; i += 1) {
+    const p = picks[i];
+    const cardText = [
+      `📌 <b>[${CATEGORY_LABELS[p.category]}]</b> ${escapeHtml(p.keyword)}`,
+      `↳ ${escapeHtml(p.angle)}`,
+    ].join("\n");
+    const replyMarkup: SilSokInlineKeyboard = {
+      inline_keyboard: [
+        [
+          { text: "✅ 초안 작성", callback_data: `ss:go:${p.slug}` },
+          { text: "⏭ 건너뛰기", callback_data: `ss:skip:${p.slug}` },
+        ],
+      ],
+    };
+
+    if (dryRun) {
+      console.log(`--- 카드 ${i + 1} ---`);
+      console.log(cardText);
+      console.log(JSON.stringify(replyMarkup));
+    } else {
+      await sleep(250);
+      await sendTelegramHtml(cardText, replyMarkup);
+    }
   }
 }
 
 function runGit(args: string[]): string {
   return execFileSync("git", args, { encoding: "utf8" }).trim();
+}
+
+function runGh(args: string[]): string {
+  return execFileSync("gh", args, { encoding: "utf8" }).trim();
+}
+
+function extractPrNumber(prUrl: string): number | null {
+  const match = /\/pull\/(\d+)(?:\/|$)/.exec(prUrl);
+  if (!match) return null;
+  const num = Number(match[1]);
+  return Number.isInteger(num) && num > 0 ? num : null;
 }
 
 async function runDraft(dryRun: boolean): Promise<void> {
@@ -421,30 +343,165 @@ async function runDraft(dryRun: boolean): Promise<void> {
     `- **카테고리:** ${CATEGORY_LABELS[category]} (\`${category}\`)`,
     `- **파일:** \`${relPath}\``,
     "",
-    "내용과 수치·기준일을 확인한 뒤 Merge하면 `silsok-deploy` 워크플로가 `silsok-note.pages.dev`에 자동 배포합니다.",
+    "텔레그램 **[🚀 바로 발행]** 버튼 또는 GitHub Merge로 `silsok-note.pages.dev`에 배포할 수 있습니다.",
   ].join("\n");
 
   try {
-    prUrl = execFileSync(
-      "gh",
-      ["pr", "create", "--base", "main", "--head", branchName, "--title", `[실속계산서 초안] ${validation.title}`, "--body", prBody],
-      { encoding: "utf8" }
-    ).trim();
+    prUrl = runGh([
+      "pr",
+      "create",
+      "--base",
+      "main",
+      "--head",
+      branchName,
+      "--title",
+      `[실속계산서 초안] ${validation.title}`,
+      "--body",
+      prBody,
+    ]);
     console.log(`🔗 PR 생성 완료: ${prUrl}`);
   } catch (err) {
-    const repo = process.env.GITHUB_REPOSITORY ?? "Jayden-2028/blog-automation";
-    prUrl = `https://github.com/${repo}/compare/main...${branchName}`;
-    console.warn(`⚠️ gh pr create 실패, compare 링크로 대체: ${String(err)}`);
+    console.warn(`⚠️ gh pr create 실패, 기존 열린 PR 조회 시도: ${String(err)}`);
+    try {
+      const existingUrl = runGh([
+        "pr",
+        "list",
+        "--head",
+        branchName,
+        "--json",
+        "url",
+        "--jq",
+        ".[0].url",
+      ]);
+      if (existingUrl) {
+        prUrl = existingUrl;
+        console.log(`🔗 기존 PR 재사용: ${prUrl}`);
+      }
+    } catch (lookupErr) {
+      console.warn(`⚠️ 기존 PR 조회 실패: ${String(lookupErr)}`);
+    }
+    if (!prUrl) {
+      const repo = process.env.GITHUB_REPOSITORY ?? "Jayden-2028/blog-automation";
+      prUrl = `https://github.com/${repo}/compare/main...${branchName}`;
+    }
   }
 
-  const tgMsg = [
-    "📝 <b>[실속계산서] 초안 PR 생성 완료</b>",
+  const prNumber = extractPrNumber(prUrl);
+  const bullets = extractSummaryBullets(markdown);
+  const msgLines = [
+    "📝 <b>[실속계산서] 초안 PR 준비 완료</b>",
     `• 제목: <b>${escapeHtml(validation.title)}</b>`,
     `• 분류: ${CATEGORY_LABELS[category]}`,
     `• 키워드: ${escapeHtml(keyword)}`,
-    `• 검토/승인: ${escapeHtml(prUrl)}`,
+  ];
+  if (bullets.length > 0) {
+    msgLines.push("", "<b>핵심 요약 미리보기</b>");
+    bullets.forEach((b) => msgLines.push(`• ${escapeHtml(b)}`));
+  }
+  msgLines.push("", `PR: ${escapeHtml(prUrl)}`);
+
+  const replyMarkup: SilSokInlineKeyboard | undefined = prNumber
+    ? {
+        inline_keyboard: [
+          [
+            { text: "🚀 바로 발행 (PR 병합)", callback_data: `ss:pub:${prNumber}` },
+            { text: "🗑 반려 (PR 닫기)", callback_data: `ss:rej:${prNumber}` },
+          ],
+          [{ text: "📄 GitHub에서 원고 전문 보기", url: `${prUrl}/files` }],
+        ],
+      }
+    : undefined;
+
+  await sendTelegramHtml(msgLines.join("\n"), replyMarkup);
+}
+
+type PrInfo = { state: string; title: string; url: string };
+
+function getPrInfo(prNumber: number): PrInfo {
+  const raw = runGh(["pr", "view", String(prNumber), "--json", "state,title,url"]);
+  return JSON.parse(raw) as PrInfo;
+}
+
+async function runPublish(dryRun: boolean): Promise<void> {
+  const prRaw = getArg("--pr")?.trim();
+  if (!prRaw || !/^[1-9]\d*$/.test(prRaw)) {
+    throw new Error("--pr 인자(양의 정수 PR 번호)가 필요합니다.");
+  }
+  const prNumber = Number(prRaw);
+  const info = getPrInfo(prNumber);
+  console.log(`🔎 PR #${prNumber} 상태: ${info.state} (${info.title})`);
+
+  if (info.state === "MERGED") {
+    const msg = [
+      "ℹ️ <b>[실속계산서] 이미 발행(병합)된 PR입니다</b>",
+      `• PR #${prNumber}: ${escapeHtml(info.title)}`,
+      `• 사이트: ${escapeHtml(SITE_URL)}/`,
+    ].join("\n");
+    console.log(msg);
+    if (!dryRun) await sendTelegramHtml(msg);
+    return;
+  }
+
+  if (info.state !== "OPEN") {
+    throw new Error(`PR #${prNumber}가 열려 있지 않습니다 (현재 상태: ${info.state}).`);
+  }
+
+  if (dryRun) {
+    console.log(`ℹ️ dry-run 모드: PR #${prNumber} 병합 및 배포 호출을 건너뜁니다.`);
+    return;
+  }
+
+  runGh(["pr", "merge", String(prNumber), "--squash", "--delete-branch"]);
+  console.log(`✅ PR #${prNumber} squash merge 완료`);
+
+  // GitHub Actions의 GITHUB_TOKEN 병합은 push 트리거를 깨우지 못하므로 silsok-deploy.yml을 명시 호출한다.
+  let deployNotice = "Cloudflare Pages 자동 배포(`silsok-deploy.yml`)를 호출했습니다. 약 1분 내 반영됩니다.";
+  try {
+    await dispatchGithubWorkflow({ workflowFile: "silsok-deploy.yml", inputs: {} });
+    console.log("🚀 silsok-deploy.yml dispatch 완료");
+  } catch (err) {
+    console.warn(`⚠️ silsok-deploy.yml dispatch 실패(수동 배포 필요): ${String(err)}`);
+    deployNotice = "⚠️ 자동 배포 호출에 실패했습니다. GitHub Actions에서 <code>silsok-deploy</code>를 수동 실행해 주세요.";
+  }
+
+  const tgMsg = [
+    "🚀 <b>[실속계산서] 발행 완료</b>",
+    `• 제목: <b>${escapeHtml(info.title)}</b>`,
+    `• PR #${prNumber}: ${escapeHtml(info.url)}`,
+    `• 사이트: ${escapeHtml(SITE_URL)}/`,
     "",
-    "PR을 Merge하면 Cloudflare Pages에 자동 배포됩니다.",
+    deployNotice,
+  ].join("\n");
+  await sendTelegramHtml(tgMsg);
+}
+
+async function runReject(dryRun: boolean): Promise<void> {
+  const prRaw = getArg("--pr")?.trim();
+  if (!prRaw || !/^[1-9]\d*$/.test(prRaw)) {
+    throw new Error("--pr 인자(양의 정수 PR 번호)가 필요합니다.");
+  }
+  const prNumber = Number(prRaw);
+  const info = getPrInfo(prNumber);
+  console.log(`🔎 PR #${prNumber} 상태: ${info.state} (${info.title})`);
+
+  if (info.state === "OPEN") {
+    if (dryRun) {
+      console.log(`ℹ️ dry-run 모드: PR #${prNumber} 닫기를 건너뜁니다.`);
+      return;
+    }
+    runGh(["pr", "close", String(prNumber), "--delete-branch"]);
+    console.log(`🗑 PR #${prNumber} 닫기 완료`);
+  } else {
+    console.log(`ℹ️ PR #${prNumber}는 이미 ${info.state} 상태입니다.`);
+  }
+
+  if (dryRun) return;
+
+  const tgMsg = [
+    "🗑 <b>[실속계산서] 초안 반려 완료</b>",
+    `• 제목: <b>${escapeHtml(info.title)}</b>`,
+    `• PR #${prNumber}: ${escapeHtml(info.url)}`,
+    `• 상태: ${info.state === "OPEN" ? "CLOSED (브랜치 삭제)" : escapeHtml(info.state)}`,
   ].join("\n");
   await sendTelegramHtml(tgMsg);
 }
@@ -456,8 +513,12 @@ async function main() {
     await runPropose(dryRun);
   } else if (mode === "draft") {
     await runDraft(dryRun);
+  } else if (mode === "publish") {
+    await runPublish(dryRun);
+  } else if (mode === "reject") {
+    await runReject(dryRun);
   } else {
-    throw new Error(`알 수 없는 mode: ${mode} (propose | draft)`);
+    throw new Error(`알 수 없는 mode: ${mode} (propose | draft | publish | reject)`);
   }
 }
 
