@@ -34,6 +34,8 @@ import { dispatchResearch } from "../workflows/research/dispatchResearch.js";
 import { ArticleJobRepository } from "../repositories/ArticleJobRepository.js";
 import { handleScenepickTopic } from "../workflows/scenepick/scenepickIntake.js";
 import { findScenepickJobByMessageId } from "../workflows/scenepick/scenepickQueue.js";
+import { handleSilsokUpdate } from "../workflows/silsok/silsokTelegramHandler.js";
+import type { SilSokInlineKeyboard, SilSokUpdateInput } from "../workflows/silsok/silsokTelegramHandler.js";
 import { handleTopicMessage, handleTopicPick } from "../workflows/topic-intake/topicIntake.js";
 import type { TopicIntakeDeps, TopicIntakeOutcome } from "../workflows/topic-intake/topicIntake.js";
 import { editTopicPrompt, findTopicJobByMessageId, sendTopicPrompt } from "../workflows/topic-intake/topicIntakeIo.js";
@@ -108,6 +110,45 @@ async function main(): Promise<void> {
   // 맥미니 Codex 대기열에 올린 뒤 끝낸다 - triggerResearch를 부르지 않는다(조사·집필·이미지 전부 Codex 몫). 답장·버튼은 아래
   // TelegramBot으로 그대로 간다. 사회 봇의 일반 메시지는 Worker가 이날부터 넘긴다(track.ts forwardsPlainMessages).
   if (track === "social") {
+    const socialToken = process.env.SOCIAL_TELEGRAM_BOT_TOKEN;
+    const socialApi = async (method: string, body: Record<string, unknown>): Promise<void> => {
+      if (!socialToken) throw new Error("SOCIAL_TELEGRAM_BOT_TOKEN이 없습니다.");
+      const res = await fetch(`https://api.telegram.org/bot${socialToken}/${method}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw new Error(`Telegram ${method} 실패 (${res.status}): ${text.slice(0, 200)}`);
+      }
+    };
+
+    const silsokOutcome = await handleSilsokUpdate(update as SilSokUpdateInput, {
+      allowedChatId: process.env.SOCIAL_TELEGRAM_CHAT_ID || null,
+      dispatchWorkflow: (workflowFile, inputs) => dispatchGithubWorkflow({ workflowFile, inputs }),
+      sendMessage: async (chatId: string, html: string, replyMarkup?: SilSokInlineKeyboard) => {
+        await socialApi("sendMessage", {
+          chat_id: chatId,
+          text: html,
+          parse_mode: "HTML",
+          disable_web_page_preview: true,
+          ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+        });
+      },
+      editReplyMarkup: async (chatId: string, messageId: number, replyMarkup: SilSokInlineKeyboard) => {
+        await socialApi("editMessageReplyMarkup", {
+          chat_id: chatId,
+          message_id: messageId,
+          reply_markup: replyMarkup,
+        });
+      },
+    });
+    if (silsokOutcome.handled) {
+      console.log(`✅ [telegram-update] silsok 처리 완료: ${JSON.stringify(silsokOutcome)}`);
+      return;
+    }
+
     const scenepick = await handleScenepickTopic(update as Parameters<typeof handleScenepickTopic>[0], {
       allowedChatId: process.env.SOCIAL_TELEGRAM_CHAT_ID || null,
       createJob: async (fields) => (await ArticleJobRepository.createManual(fields)).job,
