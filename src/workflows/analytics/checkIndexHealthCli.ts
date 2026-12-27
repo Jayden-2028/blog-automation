@@ -16,9 +16,11 @@ import { SearchConsoleClient } from "../../services/searchConsole/SearchConsoleC
 import type { UrlInspectionResult } from "../../services/searchConsole/SearchConsoleClient.js";
 import { mapWithConcurrency } from "../../services/mapWithConcurrency.js";
 import { loadPublishedUrlToJobId } from "../../services/supabase/repositories/searchPerformanceRepository.js";
+import { BloggerClient } from "../../services/publish/blogger/BloggerClient.js";
+import { KOREAPLAIN_BLOGGER_BLOG_ID, normalizeTkmUrl } from "../../config/publishTargets.js";
 import { normalizePageUrl } from "./normalizeSearchRows.js";
 import { sendMessagesByTrack } from "./sendByTrack.js";
-import { belongsToSite, resolveSiteUrls, siteLabel } from "./siteUrls.js";
+import { belongsToSite, resolveSiteUrls, siteLabel, trackOfSite } from "./siteUrls.js";
 import { buildHealthMessage, buildReport, classifyCoverage } from "./classifyIndexHealth.js";
 
 /** URL Inspection은 사이트당 하루 2,000건이다. 한 번에 이만큼만 본다(여유 있게). */
@@ -45,7 +47,22 @@ async function checkSite(siteUrl: string, published: Map<string, string>): Promi
   // 403("You do not own this site")으로 떨어져 할당량만 쓰고 보고서도 지저분해진다. 공개 주소가
   // 아닌 것은 애초에 색인 대상이 아니므로 여기서 제외한다. 다중 속성에서는 타 채널 글도 같은
   // 이유로 걸러진다.
-  const candidates = [...new Set([siteUrl, ...[...published.keys()].map(normalizePageUrl)])];
+  let candidates = [...new Set([siteUrl, ...[...published.keys()].map(normalizePageUrl)])];
+  if (trackOfSite(siteUrl) === "kscene" && KOREAPLAIN_BLOGGER_BLOG_ID) {
+    try {
+      const liveRes = await new BloggerClient({ blogId: KOREAPLAIN_BLOGGER_BLOG_ID }).listLivePosts({ fetchBodies: false });
+      if (liveRes.ok && liveRes.posts.length > 0) {
+        const homeUrl = "https://www.koreaplain.com/";
+        const liveUrls = liveRes.posts.map((p) => normalizePageUrl(normalizeTkmUrl(p.url)));
+        candidates = [...new Set([homeUrl, ...liveUrls])];
+        console.log(`· Blogger LIVE ${liveRes.posts.length}편 기준 색인 점검(삭제된 구형 URL 제외)`);
+      } else if (!liveRes.ok) {
+        console.warn(`⚠️ Blogger LIVE 목록 조회 실패(기존 DB URL로 폴백): ${liveRes.error}`);
+      }
+    } catch (error) {
+      console.warn(`⚠️ Blogger LIVE 목록 조회 예외(기존 DB URL로 폴백): ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
   const targets = candidates.filter((url) => belongsToSite(url, siteUrl)).slice(0, MAX_URLS);
   const skipped = candidates.length - targets.length;
   if (skipped > 0) console.log(`· 속성 밖 주소 ${skipped}건 제외(타 채널 글·미공개 초안의 편집 URL 등)\n`);

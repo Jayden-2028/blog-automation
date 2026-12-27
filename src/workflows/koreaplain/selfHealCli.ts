@@ -8,7 +8,7 @@
  * 3) 최근 7일 GSC(노출/클릭) + GA4(세션/조회수) 요약 + 애드센스 게이트 달성률 산출
  * 4) --notify 시 @KoreanManualBot 으로 최종 결과만 요약 리포트 발송
  *
- * 사용: npm run koreaplain:self-heal -- [--apply] [--notify]
+ * 사용: npm run koreaplain:self-heal -- [--apply] [--notify] [--publish-drafts] [--faq-limit=N] [--photo-limit=N]
  */
 
 import "dotenv/config";
@@ -29,6 +29,7 @@ import {
   buildKoreaplainInfographicFigureHtml,
   insertKoreaplainInfographicHtml,
 } from "../images/renderKoreaplainCardWebp.js";
+import { publishArticleToBlogspot } from "../publish/publishArticleToBlogspot.js";
 import {
   DEFAULT_TARGET_PHOTOS,
   countScenePhotos,
@@ -36,6 +37,65 @@ import {
 } from "./enrichAllPhotosCli.js";
 
 const PILLARS = ["Arrival & Transit", "Everyday Korea", "Food & Ordering"] as const;
+
+function parseBoundedIntFlag(argv: string[], prefix: string, fallback: number, min: number, max: number): number {
+  const hit = argv.find((a) => a.startsWith(prefix));
+  if (!hit) return fallback;
+  const n = Number.parseInt(hit.slice(prefix.length), 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+async function promotePendingKoreaplainDrafts(): Promise<number> {
+  if (!KOREAPLAIN_BLOGGER_BLOG_ID) {
+    console.warn("⚠️ [self-heal] KOREAPLAIN_BLOGGER_BLOG_ID 미설정 - 초안 공개 승격을 건너뜁니다");
+    return 0;
+  }
+  const { data: pendingPubs, error: pubErr } = await supabase
+    .from("publications")
+    .select("article_id, published_url")
+    .eq("platform", "blogspot")
+    .eq("status", "pending")
+    .ilike("published_url", `%/post/edit/${KOREAPLAIN_BLOGGER_BLOG_ID}/%`);
+  if (pubErr) {
+    console.warn(`⚠️ [self-heal] 보류 초안 조회 실패: ${pubErr.message}`);
+    return 0;
+  }
+  const articleIds = [...new Set((pendingPubs ?? []).map((p) => Number(p.article_id)).filter((n) => Number.isFinite(n)))];
+  if (articleIds.length === 0) {
+    console.log("ℹ️ [self-heal] 공개 승격할 대기 초안 없음");
+    return 0;
+  }
+
+  const { data: articleRows, error: artErr } = await supabase
+    .from("articles")
+    .select("id, job_id")
+    .in("id", articleIds);
+  if (artErr) {
+    console.warn(`⚠️ [self-heal] 초안 article→job 매핑 실패: ${artErr.message}`);
+    return 0;
+  }
+  const jobIds = [...new Set((articleRows ?? []).map((r) => String(r.job_id ?? "")).filter(Boolean))];
+  console.log(`▶ [self-heal] 대기 초안 ${jobIds.length}건 LIVE 공개 승격 시작`);
+
+  let promoted = 0;
+  for (const jobId of jobIds) {
+    try {
+      const res = await publishArticleToBlogspot(jobId, { asDraft: false });
+      if (res.ok && !res.isDraft) {
+        promoted += 1;
+        console.log(`✅ [self-heal] 초안 공개 승격 완료 (${jobId}): ${res.url}`);
+      } else if (res.ok) {
+        console.warn(`⚠️ [self-heal] 초안이 여전히 draft 상태 (${jobId}): ${res.url}`);
+      } else {
+        console.warn(`⚠️ [self-heal] 초안 공개 승격 실패 (${jobId}): ${res.reason} — ${res.detail}`);
+      }
+    } catch (err) {
+      console.warn(`⚠️ [self-heal] 초안 공개 승격 예외 (${jobId}): ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return promoted;
+}
 
 async function checkImageLive(url: string): Promise<boolean> {
   try {
@@ -115,8 +175,17 @@ async function fetchWeeklyAnalytics(): Promise<{
 }
 
 async function main() {
-  const apply = process.argv.includes("--apply");
-  const notify = process.argv.includes("--notify");
+  const argv = process.argv.slice(2);
+  const apply = argv.includes("--apply");
+  const notify = argv.includes("--notify");
+  const publishDrafts = argv.includes("--publish-drafts");
+  const faqLimit = parseBoundedIntFlag(argv, "--faq-limit=", 5, 1, 50);
+  const photoLimit = parseBoundedIntFlag(argv, "--photo-limit=", 3, 1, 15);
+
+  let publishedDrafts = 0;
+  if (apply && publishDrafts) {
+    publishedDrafts = await promotePendingKoreaplainDrafts();
+  }
 
   const blogger = new BloggerClient({ blogId: KOREAPLAIN_BLOGGER_BLOG_ID });
   const listed = await blogger.listLivePosts({ fetchBodies: true });
@@ -200,10 +269,10 @@ async function main() {
       }
     }
 
-    // 2) 실사 이미지 5장 미만 포스트 자동 보강 (회당 최대 3편)
+    // 2) 실사 이미지 5장 미만 포스트 자동 보강
     if (imagesConfig.enabled && underPhotoPosts.length > 0) {
       const baseDeps = defaultRehostDeps();
-      for (const item of underPhotoPosts.slice(0, 3)) {
+      for (const item of underPhotoPosts.slice(0, photoLimit)) {
         const res = await enrichSinglePostScenePhotos({
           post: item.post,
           needed: item.needed,
@@ -220,14 +289,22 @@ async function main() {
       }
     }
 
-    // 3) FAQ JSON-LD 누락 포스트 자동 보강 (회당 최대 5편)
-    for (const post of missingFaqPosts.slice(0, 5)) {
+    // 3) FAQ JSON-LD 누락 포스트 자동 보강
+    for (const post of missingFaqPosts.slice(0, faqLimit)) {
       const plain = parseHtml(post.content ?? "").text.replace(/\s+/g, " ").trim();
       const faqHtml = await generateFaqBlock(post.title, plain);
-      if (!faqHtml) continue;
+      if (!faqHtml) {
+        console.warn(`⚠️ [self-heal] FAQ 생성 실패 (${post.id}): ${post.title}`);
+        continue;
+      }
       const nextHtml = `${post.content ?? ""}\n${faqHtml}`;
       const patched = await blogger.patchPostContent(post.id, nextHtml);
-      if (patched.ok) healedFaqs += 1;
+      if (patched.ok) {
+        healedFaqs += 1;
+        console.log(`✅ [self-heal] FAQ+JSON-LD 보강 (${healedFaqs}/${Math.min(faqLimit, missingFaqPosts.length)}): ${post.title}`);
+      } else {
+        console.warn(`⚠️ [self-heal] FAQ 패치 실패 (${post.id}): ${patched.error}`);
+      }
     }
   }
 
@@ -247,9 +324,10 @@ async function main() {
     `• 깨진 이미지(404): ${brokenImages}건 | 이미지 누락: ${missingImagePosts.length}편 | 실사 부족(&lt;${DEFAULT_TARGET_PHOTOS}장): ${underPhotoPosts.length}편 | FAQ 누락: ${missingFaqPosts.length}편`,
     ``,
     `<b>2. 자동 복구 결과 (${apply ? "적용" : "dry-run"})</b>`,
+    ...(publishedDrafts > 0 ? [`• 초안 → LIVE 공개 승격: <b>${publishedDrafts}편</b>`] : []),
     `• 인포그래픽 WebP 보강: <b>${healedImages}편</b>`,
     `• 실사 이미지 5장 맞춤 보강: <b>${healedPhotos}편</b>`,
-    `• FAQ + JSON-LD 자동 보강: <b>${healedFaqs}편</b>`,
+    `• FAQ + JSON-LD 자동 보강: <b>발견 ${missingFaqPosts.length}편 / 보강 ${healedFaqs}편</b>`,
     ``,
     `<b>3. GSC &amp; GA4 추이 (최근 집계)</b>`,
     `• GSC 노출: ${analytics.impressions7d ?? "수집 대기"} (일평균 ${gscDailyAvg ?? "-"}회 / 목표 100회+)`,

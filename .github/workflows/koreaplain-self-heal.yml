@@ -13,6 +13,18 @@ on:
         description: "텔레그램 결과 리포트 발송"
         type: boolean
         default: true
+      publish_drafts:
+        description: "대기 중인 Korea Plain 초안을 LIVE 공개 승격"
+        type: boolean
+        default: false
+      faq_limit:
+        description: "FAQ+JSON-LD 최대 보강 편수 (비우면 기본 5)"
+        type: string
+        default: ""
+      photo_limit:
+        description: "실사 부족 최대 보강 편수 (비우면 기본 3)"
+        type: string
+        default: ""
   schedule:
     # 매주 일요일 11:00 KST (02:00 UTC) - 10:00 KST analytics-index-health 이후 실행
     - cron: "0 2 * * 0"
@@ -24,7 +36,7 @@ concurrency:
 jobs:
   self-heal:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -47,12 +59,21 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           KSCENE_IMAGES_PAGES_PROJECT: ${{ vars.KSCENE_IMAGES_PAGES_PROJECT }}
           KSCENE_IMAGES_BASE_URL: ${{ vars.KSCENE_IMAGES_BASE_URL }}
+          BLOGGER_ENABLED: ${{ vars.BLOGGER_ENABLED }}
+          BING_WEBMASTER_API_KEY: ${{ secrets.BING_WEBMASTER_API_KEY }}
+          BING_SITE_URL: ${{ vars.BING_SITE_URL }}
           KSCENE_TELEGRAM_BOT_TOKEN: ${{ secrets.KSCENE_TELEGRAM_BOT_TOKEN }}
           KSCENE_TELEGRAM_CHAT_ID: ${{ secrets.KSCENE_TELEGRAM_CHAT_ID }}
           INPUT_APPLY: ${{ inputs.apply }}
           INPUT_NOTIFY: ${{ inputs.notify }}
+          INPUT_PUBLISH_DRAFTS: ${{ inputs.publish_drafts }}
+          INPUT_FAQ_LIMIT: ${{ inputs.faq_limit }}
+          INPUT_PHOTO_LIMIT: ${{ inputs.photo_limit }}
         run: |
           ARGS=""
           if [ "$INPUT_APPLY" != "false" ]; then ARGS="$ARGS --apply"; fi
           if [ "$INPUT_NOTIFY" != "false" ]; then ARGS="$ARGS --notify"; fi
+          if [ "$INPUT_PUBLISH_DRAFTS" = "true" ]; then ARGS="$ARGS --publish-drafts"; fi
+          if [ -n "$INPUT_FAQ_LIMIT" ]; then ARGS="$ARGS --faq-limit=$INPUT_FAQ_LIMIT"; fi
+          if [ -n "$INPUT_PHOTO_LIMIT" ]; then ARGS="$ARGS --photo-limit=$INPUT_PHOTO_LIMIT"; fi
           npm run koreaplain:self-heal -- $ARGS
