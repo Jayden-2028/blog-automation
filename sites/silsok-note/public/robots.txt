@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://silsok-note.pages.dev/sitemap-index.xml

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1350" width="1080" height="1350">
+  <rect width="1080" height="1350" fill="#FAF8F4"/>
+  <rect width="1080" height="210" fill="#78350F"/>
+  <text x="56" y="72" font-family="sans-serif" font-size="24" font-weight="800" fill="#FDE68A">고정비·비교 · 실속계산서</text>
+  <text x="56" y="132" font-family="sans-serif" font-size="44" font-weight="900" fill="#FFFFFF">알뜰폰 전환 전 3대 체크</text>
+  <text x="56" y="176" font-family="sans-serif" font-size="26" font-weight="600" fill="#FEF3C7">단순 요금 비교 대신 순절감액을 따져보세요</text>
+
+  <rect x="56" y="256" width="968" height="270" rx="24" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+  <text x="96" y="314" font-family="sans-serif" font-size="22" font-weight="800" fill="#64748B">월 통신비 예시 비교 (데이터 15GB+ 구간)</text>
+  <text x="96" y="388" font-family="sans-serif" font-size="28" font-weight="700" fill="#0F172A">통신3사 일반</text>
+  <rect x="300" y="360" width="520" height="36" rx="18" fill="#94A3B8"/>
+  <text x="980" y="388" font-family="sans-serif" font-size="28" font-weight="900" fill="#0F172A" text-anchor="end">69,000원</text>
+
+  <text x="96" y="468" font-family="sans-serif" font-size="28" font-weight="700" fill="#D97706">알뜰폰 무약정</text>
+  <rect x="300" y="440" width="160" height="36" rx="18" fill="#D97706"/>
+  <text x="980" y="468" font-family="sans-serif" font-size="28" font-weight="900" fill="#D97706" text-anchor="end">18,000원</text>
+
+  <rect x="56" y="562" width="968" height="500" rx="24" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+  <text x="96" y="626" font-family="sans-serif" font-size="24" font-weight="900" fill="#0F172A">전환 전 꼭 계산해야 할 3가지</text>
+
+  <text x="96" y="704" font-family="sans-serif" font-size="30" font-weight="900" fill="#D97706">01. 인터넷·가족 결합할인 감소분</text>
+  <text x="96" y="748" font-family="sans-serif" font-size="23" font-weight="600" fill="#475569">월 할인액이 줄어든다면 새 요금에 더해서 비교</text>
+
+  <text x="96" y="836" font-family="sans-serif" font-size="30" font-weight="900" fill="#D97706">02. 선택약정 할인반환금(위약금)</text>
+  <text x="96" y="880" font-family="sans-serif" font-size="23" font-weight="600" fill="#475569">남은 약정 기간과 위약금 회수 개월 수 계산</text>
+
+  <text x="96" y="968" font-family="sans-serif" font-size="30" font-weight="900" fill="#D97706">03. 프로모션 종료 후 정상 요금</text>
+  <text x="96" y="1012" font-family="sans-serif" font-size="23" font-weight="600" fill="#475569">6~7개월 뒤 올라가는 요금까지 1~2년 기준으로 확인</text>
+
+  <rect x="56" y="1104" width="968" height="106" rx="18" fill="#FEF3C7"/>
+  <text x="96" y="1168" font-family="sans-serif" font-size="26" font-weight="800" fill="#78350F">절약 공식: 월 순절감 = 기존 요금 - 알뜰폰 요금 - 할인 감소분</text>
+  <text x="1024" y="1300" font-family="sans-serif" font-size="22" font-weight="800" fill="#334155" text-anchor="end">실속계산서 · SilSok Note</text>
+</svg>

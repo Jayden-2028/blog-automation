@@ -1,0 +1,15 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { SITE } from "../config/site";
+---
+
+<BaseLayout title="문의하기" description={`${SITE.name} 오탈자 제보, 기준표 수정 요청 및 협업 문의`}>
+  <article class="narrow card prose" style="margin:0 auto">
+    <h1>문의하기</h1>
+    <p>계산기 기준 변경 제보, 오탈자 수정 요청, 제휴 및 콘텐츠 관련 문의는 아래 이메일로 보내주세요.</p>
+    <div class="tldr-box">
+      <strong>이메일:</strong> <code>{SITE.email}</code><br />
+      <span style="font-size:13px;color:#065F46">확인 후 영업일 기준 2~3일 이내에 회신드리겠습니다.</span>
+    </div>
+  </article>
+</BaseLayout>

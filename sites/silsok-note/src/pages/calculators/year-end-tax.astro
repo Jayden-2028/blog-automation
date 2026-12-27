@@ -1,0 +1,116 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+
+const faqs = [
+  {
+    q: "신용카드와 체크카드는 어떤 순서로 먼저 채우는 게 유리한가요?",
+    a: "총급여의 25%까지는 공제가 없으므로 혜택(포인트·할인)이 좋은 신용카드를 먼저 쓰고, 25% 초과분부터는 공제율 30%인 체크카드·현금영수증을 쓰는 것이 유리합니다.",
+  },
+];
+
+const jsonLd = [
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: "연말정산 카드 소득공제 계산기",
+    applicationCategory: "FinanceApplication",
+    operatingSystem: "All",
+    offers: { "@type": "Offer", price: "0", priceCurrency: "KRW" },
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: faqs.map((f) => ({
+      "@type": "Question",
+      name: f.q,
+      acceptedAnswer: { "@type": "Answer", text: f.a },
+    })),
+  },
+];
+---
+
+<BaseLayout
+  title="연말정산 카드 소득공제 계산기 (신용·체크·전통시장)"
+  description="총급여와 신용카드·체크카드·전통시장·대중교통 사용액으로 25% 초과 소득공제액과 예상 절세액을 계산합니다."
+  jsonLd={jsonLd}
+>
+  <article class="narrow" style="margin:0 auto">
+    <span class="badge" style="background:#059669">세금·환급</span>
+    <h1 style="font-size:30px;margin:10px 0 8px">연말정산 카드 소득공제 계산기</h1>
+    <p style="color:#475569;margin:0 0 18px">총급여의 <strong>25% 문턱</strong>을 넘는 사용액부터 공제율(신용 15% · 체크/현금 30% · 전통시장/대중교통 40%)을 적용해 계산합니다.</p>
+
+    <div class="calc-box">
+      <div class="calc-grid">
+        <div>
+          <label for="y-salary">연간 총급여 (세전, 만원)</label>
+          <input id="y-salary" type="number" min="0" step="100" value="5000" />
+        </div>
+        <div>
+          <label for="y-credit">신용카드 사용액 (만원)</label>
+          <input id="y-credit" type="number" min="0" step="50" value="1500" />
+        </div>
+        <div>
+          <label for="y-debit">체크카드·현금영수증 (만원)</label>
+          <input id="y-debit" type="number" min="0" step="50" value="600" />
+        </div>
+        <div>
+          <label for="y-market">전통시장·대중교통 (만원)</label>
+          <input id="y-market" type="number" min="0" step="10" value="150" />
+        </div>
+      </div>
+
+      <div class="calc-result">
+        <div style="font-size:13px;font-weight:700;color:#64748b">예상 카드 소득공제 금액 (한도 적용 후)</div>
+        <div class="calc-kpi" id="y-ded" style="color:#059669">0원</div>
+        <p class="calc-detail" id="y-detail"></p>
+      </div>
+    </div>
+
+    <div class="prose">
+      <div class="notice-box">
+        기본 공제 한도(총급여 7천만 원 이하 300만 원 / 초과 250만 원) 기준으로 계산합니다. 실제 환급액은 적용 한계세율(지방세 포함)에 따라 달라집니다.
+      </div>
+      <h2>자주 묻는 질문</h2>
+      {faqs.map((f) => (
+        <>
+          <h3>{f.q}</h3>
+          <p>{f.a}</p>
+        </>
+      ))}
+      <p><a href="/posts/2026-year-end-tax-card-deduction-guide/"><strong>→ 연말정산 카드 황금비율 완벽 정리 가이드 보기</strong></a></p>
+    </div>
+  </article>
+
+  <script is:inline>
+    (function () {
+      var sEl = document.getElementById("y-salary");
+      var cEl = document.getElementById("y-credit");
+      var dEl = document.getElementById("y-debit");
+      var mEl = document.getElementById("y-market");
+      var outEl = document.getElementById("y-ded");
+      var detEl = document.getElementById("y-detail");
+      if (!sEl || !cEl || !dEl || !mEl || !outEl || !detEl) return;
+      function won(man) { return Math.round(man * 10000).toLocaleString("ko-KR") + "원"; }
+      function calc() {
+        var sal = Math.max(0, parseFloat(sEl.value) || 0);
+        var cr = Math.max(0, parseFloat(cEl.value) || 0);
+        var db = Math.max(0, parseFloat(dEl.value) || 0);
+        var mk = Math.max(0, parseFloat(mEl.value) || 0);
+        var thr = sal * 0.25;
+        var rem = thr;
+        var usedCr = Math.min(cr, rem); rem -= usedCr;
+        var usedDb = Math.min(db, rem); rem -= usedDb;
+        var usedMk = Math.min(mk, rem); rem -= usedMk;
+        var ded = (cr - usedCr) * 0.15 + (db - usedDb) * 0.30 + (mk - usedMk) * 0.40;
+        var cap = sal <= 7000 ? 300 : 250;
+        var finalDed = Math.min(cap, ded);
+        var taxRate = sal <= 1400 ? 0.066 : sal <= 5000 ? 0.165 : sal <= 8800 ? 0.264 : 0.385;
+        var estRefund = finalDed * taxRate;
+        outEl.textContent = won(finalDed);
+        detEl.textContent = "최저사용금액(25%): " + won(thr) + " · 한도: " + won(cap) + " · 예상 절세효과(한계세율 " + (taxRate * 100).toFixed(1) + "% 기준): 약 " + won(estRefund);
+      }
+      [sEl, cEl, dEl, mEl].forEach(function (el) { el.addEventListener("input", calc); el.addEventListener("change", calc); });
+      calc();
+    })();
+  </script>
+</BaseLayout>

@@ -91,6 +91,7 @@
     "koreaplain:enrich-food-photos": "tsx src/workflows/koreaplain/enrichFoodPhotosCli.ts",
     "koreaplain:enrich-all-photos": "tsx src/workflows/koreaplain/enrichAllPhotosCli.ts",
     "koreaplain:deploy-tools": "tsx src/workflows/koreaplain/deployKoreaToolsCli.ts",
+    "silsok:pipeline": "tsx src/workflows/silsok/silsokPipelineCli.ts",
     "images:health": "tsx src/workflows/images/checkPagesImageHealthCli.ts",
     "test:refix-image-markers": "tsx src/workflows/images/testRefixImageMarkers.ts",
     "test:collect-web-images": "tsx src/workflows/images/testCollectWebImages.ts",

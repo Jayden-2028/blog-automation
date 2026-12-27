@@ -1,0 +1,108 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+
+const faqs = [
+  {
+    q: "알뜰폰으로 바꾸면 인터넷 결합할인이 사라지지 않나요?",
+    a: "일부 통신3사 인터넷 결합은 유지되지만 대부분 할인액이 줄어듭니다. 따라서 본 계산기처럼 '현재 할인액 감소분'을 빼고 순절감액을 비교해야 정확합니다.",
+  },
+];
+
+const jsonLd = [
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: "알뜰폰 vs 통신3사 절감 계산기",
+    applicationCategory: "FinanceApplication",
+    operatingSystem: "All",
+    offers: { "@type": "Offer", price: "0", priceCurrency: "KRW" },
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: faqs.map((f) => ({
+      "@type": "Question",
+      name: f.q,
+      acceptedAnswer: { "@type": "Answer", text: f.a },
+    })),
+  },
+];
+---
+
+<BaseLayout
+  title="알뜰폰 vs 통신3사 고정비 절감 계산기"
+  description="결합할인 감소와 위약금까지 반영해 알뜰폰 전환 시 월·1년·2년 순절감액을 정확하게 계산하세요."
+  jsonLd={jsonLd}
+>
+  <article class="narrow" style="margin:0 auto">
+    <span class="badge" style="background:#D97706">고정비·비교</span>
+    <h1 style="font-size:30px;margin:10px 0 8px">알뜰폰 vs 통신3사 절감 계산기</h1>
+    <p style="color:#475569;margin:0 0 18px">단순 요금 차이가 아니라 <strong>결합할인 감소분</strong>과 <strong>중도 해지 위약금</strong>까지 뺀 진짜 순절감액을 확인하세요.</p>
+
+    <div class="calc-box">
+      <div class="calc-grid">
+        <div>
+          <label for="t-cur">현재 통신3사 월 요금 (원)</label>
+          <input id="t-cur" type="number" min="0" step="1000" value="69000" />
+        </div>
+        <div>
+          <label for="t-mvno">알뜰폰 예상 월 요금 (원)</label>
+          <input id="t-mvno" type="number" min="0" step="1000" value="18000" />
+        </div>
+        <div>
+          <label for="t-loss">사라지는 결합·멤버십 할인 (월, 원)</label>
+          <input id="t-loss" type="number" min="0" step="1000" value="11000" />
+        </div>
+        <div>
+          <label for="t-penalty">일시불 위약금·유심비 (원)</label>
+          <input id="t-penalty" type="number" min="0" step="10000" value="50000" />
+        </div>
+      </div>
+
+      <div class="calc-result">
+        <div style="font-size:13px;font-weight:700;color:#64748b">1년 순절감액 (위약금 차감 후)</div>
+        <div class="calc-kpi" id="t-year" style="color:#D97706">0원</div>
+        <p class="calc-detail" id="t-detail"></p>
+      </div>
+    </div>
+
+    <div class="prose">
+      <h2>자주 묻는 질문</h2>
+      {faqs.map((f) => (
+        <>
+          <h3>{f.q}</h3>
+          <p>{f.a}</p>
+        </>
+      ))}
+      <p><a href="/posts/2026-mvno-vs-carrier-switch-guide/"><strong>→ 알뜰폰 번호이동 체크리스트 및 주의사항 가이드 보기</strong></a></p>
+    </div>
+  </article>
+
+  <script is:inline>
+    (function () {
+      var cEl = document.getElementById("t-cur");
+      var mEl = document.getElementById("t-mvno");
+      var lEl = document.getElementById("t-loss");
+      var pEl = document.getElementById("t-penalty");
+      var yEl = document.getElementById("t-year");
+      var dEl = document.getElementById("t-detail");
+      if (!cEl || !mEl || !lEl || !pEl || !yEl || !dEl) return;
+      function won(n) { return Math.round(n).toLocaleString("ko-KR") + "원"; }
+      function calc() {
+        var cur = parseInt(cEl.value, 10) || 0;
+        var mvno = parseInt(mEl.value, 10) || 0;
+        var loss = parseInt(lEl.value, 10) || 0;
+        var pen = Math.max(0, parseInt(pEl.value, 10) || 0);
+        var mDiff = cur - mvno - loss;
+        var yNet = mDiff * 12 - pen;
+        var y2Net = mDiff * 24 - pen;
+        var be = mDiff > 0 ? Math.ceil(pen / mDiff) : null;
+        yEl.textContent = (yNet >= 0 ? "+" : "") + won(yNet);
+        yEl.style.color = yNet >= 0 ? "#059669" : "#B91C1C";
+        dEl.textContent = "월 순절감: " + won(mDiff) + " · 2년 누적 순절감: " + won(y2Net) + (be !== null ? " · 위약금 회수 기간: 약 " + be + "개월" : " · 전환 시 오히려 손해");
+      }
+      [cEl, mEl, lEl, pEl].forEach(function (el) { el.addEventListener("input", calc); el.addEventListener("change", calc); });
+      calc();
+    })();
+  </script>
+</BaseLayout>

@@ -1,0 +1,74 @@
+---
+import { getCollection } from "astro:content";
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { CALCULATORS, CATEGORIES, SITE, getCategoryMeta } from "../config/site";
+
+const posts = (await getCollection("posts")).sort(
+  (a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf()
+);
+---
+
+<BaseLayout title={SITE.name} description={SITE.description}>
+  <section class="hero">
+    <span class="badge" style="background:#059669">실속계산서 · 생활 금융 유틸리티</span>
+    <h1>복잡한 세금·지원금·고정비,<br />직접 계산하고 바로 아끼세요</h1>
+    <p>{SITE.tagline}</p>
+    <div style="display:flex;flex-wrap:wrap;gap:10px">
+      <a href="/calculators/" class="btn btn-primary">무료 계산기 5종 열기</a>
+      <a href="/category/tax-refund/" class="btn btn-outline">세금·환급 가이드 보기</a>
+    </div>
+  </section>
+
+  <div class="section-head">
+    <h2>핵심 무료 계산기</h2>
+    <a href="/calculators/">전체 보기 →</a>
+  </div>
+  <div class="grid-3">
+    {CALCULATORS.slice(0, 3).map((calc) => {
+      const cat = getCategoryMeta(calc.category);
+      return (
+        <a href={`/calculators/${calc.slug}/`} class="card" style="text-decoration:none;display:flex;flex-direction:column;justify-content:space-between;gap:10px">
+          <div>
+            <span class="badge" style={`background:${cat.accent}`}>{cat.name}</span>
+            <h3 style="margin:10px 0 6px;font-size:18px">{calc.title}</h3>
+            <p style="font-size:14px;color:#475569;margin:0">{calc.summary}</p>
+          </div>
+          <div style={`font-size:13px;font-weight:800;color:${cat.accent}`}>계산기 실행 →</div>
+        </a>
+      );
+    })}
+  </div>
+
+  <div class="section-head">
+    <h2>3대 핵심 카테고리</h2>
+  </div>
+  <div class="grid-3">
+    {CATEGORIES.map((cat) => (
+      <a href={`/category/${cat.slug}/`} class="card" style={`text-decoration:none;background:${cat.bgSoft};border-color:${cat.accent}33`}>
+        <h3 style={`margin:0 0 6px;font-size:19px;color:${cat.accent}`}>{cat.name}</h3>
+        <p style="font-size:14px;color:#334155;margin:0">{cat.description}</p>
+      </a>
+    ))}
+  </div>
+
+  <div class="section-head">
+    <h2>최신 실전 가이드</h2>
+  </div>
+  <div class="grid-3">
+    {posts.map((post) => {
+      const cat = getCategoryMeta(post.data.category);
+      return (
+        <a href={`/posts/${post.slug}/`} class="card" style="text-decoration:none;display:flex;flex-direction:column;justify-content:space-between;gap:10px">
+          <div>
+            <span class="badge" style={`background:${cat.accent}`}>{cat.name}</span>
+            <h3 style="margin:10px 0 8px;font-size:18px;line-height:1.35">{post.data.title}</h3>
+            <p style="font-size:14px;color:#475569;margin:0">{post.data.description}</p>
+          </div>
+          <div style="font-size:12px;color:#64748b;font-weight:600">
+            {post.data.pubDate.toISOString().slice(0, 10)}
+          </div>
+        </a>
+      );
+    })}
+  </div>
+</BaseLayout>

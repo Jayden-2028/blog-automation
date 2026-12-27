@@ -1,0 +1,16 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { SITE } from "../config/site";
+---
+
+<BaseLayout title="면책조항" description={`${SITE.name} 계산 결과 및 금융·세무 정보 면책 안내`}>
+  <article class="narrow card prose" style="margin:0 auto">
+    <h1>면책조항</h1>
+    <p>{SITE.name}에서 제공하는 모든 계산기와 가이드는 일반적인 이해를 돕기 위한 <strong>참고용 모의 추정 자료</strong>입니다.</p>
+    <ul>
+      <li>세법, 고용보험법, 공공요금 단가 및 정부 지원 정책은 수시로 개정될 수 있습니다.</li>
+      <li>최종 세액, 급여 수급 자격, 환급액, 통신비 할인 조건은 반드시 국세청(홈택스), 고용24, 한국전력공사, 해당 금융·통신사 공식 채널에서 확인하시기 바랍니다.</li>
+      <li>본 사이트 정보를 근거로 내린 의사결정으로 발생한 직·간접적 손실에 대해 사이트는 법적 책임을 지지 않습니다.</li>
+    </ul>
+  </article>
+</BaseLayout>

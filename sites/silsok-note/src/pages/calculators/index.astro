@@ -1,0 +1,31 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { CALCULATORS, getCategoryMeta } from "../../config/site";
+---
+
+<BaseLayout
+  title="무료 생활 금융 계산기 모음"
+  description="실업급여, 퇴직금, 주택용 전기요금 누진세, 알뜰폰 통신비 절감, 연말정산 카드 소득공제 무료 모의 계산기 모음."
+>
+  <section class="hero">
+    <span class="badge" style="background:#0F172A">Interactive Tools</span>
+    <h1>무료 생활 금융 계산기 5종</h1>
+    <p>로그인이나 개인정보 입력 없이 브라우저 안에서 즉시 계산됩니다. 모든 결과는 최신 공식 기준을 반영한 모의 추정치입니다.</p>
+  </section>
+
+  <div class="grid-3">
+    {CALCULATORS.map((calc) => {
+      const cat = getCategoryMeta(calc.category);
+      return (
+        <a href={`/calculators/${calc.slug}/`} class="card" style="text-decoration:none;display:flex;flex-direction:column;justify-content:space-between;gap:12px">
+          <div>
+            <span class="badge" style={`background:${cat.accent}`}>{cat.name}</span>
+            <h2 style="font-size:19px;margin:10px 0 8px">{calc.title}</h2>
+            <p style="font-size:14px;color:#475569;margin:0">{calc.summary}</p>
+          </div>
+          <div style={`font-size:14px;font-weight:800;color:${cat.accent}`}>바로 계산하기 →</div>
+        </a>
+      );
+    })}
+  </div>
+</BaseLayout>
