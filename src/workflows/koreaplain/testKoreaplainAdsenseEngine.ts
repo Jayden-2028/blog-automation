@@ -20,6 +20,7 @@ import { buildKoreaplainCardHtml, renderKoreaplainCardWebp } from "../images/ren
 import type { KoreaplainInfographicInput } from "../images/renderKoreaplainCardWebp.js";
 import { generateKeywordSummaries } from "../keyword-notification/generateKeywordSummaries.js";
 import { loadKoreaplainGeminiSpecBundle, runKoreaplainGeminiWriter } from "../writing/runArticleJob.js";
+import { KOREA_TOOL_SPECS, buildKoreaToolHtml, buildKoreaToolsHubHtml } from "./koreaToolsPages.js";
 import { pickSeedsForDay } from "./koreaplainTopics.js";
 import { runKoreaplainTopicCollection } from "./runKoreaplainTopicCollection.js";
 
@@ -346,6 +347,26 @@ async function main() {
   assert.equal(blockedRes.ok, false, "1·2차 모두 0마커면 실패 처리(차단)");
   assert.equal(failAttempts, 2);
   console.log("  ✅ loadKoreaplainGeminiSpecBundle 및 runKoreaplainGeminiWriter 마커 검증·자동 재시도·차단 검증");
+
+  // 10. Korea Plain 인터랙티브 도구 6종 + 허브 HTML/JS/JSON-LD 검증
+  assert.equal(KOREA_TOOL_SPECS.length, 6, "도구 6종 확인");
+  for (const spec of KOREA_TOOL_SPECS) {
+    const html = buildKoreaToolHtml(spec, `https://www.koreaplain.com/p/${spec.id}.html`);
+    const jsMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+    assert(jsMatch, `${spec.id} 인라인 스크립트 존재`);
+    new Function(jsMatch[1]);
+    const ldMatches = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+    assert.equal(ldMatches.length, 2, `${spec.id} WebApplication + FAQPage JSON-LD 2종`);
+    for (const m of ldMatches) {
+      const parsed = JSON.parse(m[1]) as { "@type"?: string };
+      assert(parsed["@type"] === "WebApplication" || parsed["@type"] === "FAQPage");
+    }
+  }
+  const hubHtml = buildKoreaToolsHubHtml(
+    KOREA_TOOL_SPECS.map((spec) => ({ spec, url: `https://www.koreaplain.com/p/${spec.id}.html` }))
+  );
+  assert(hubHtml.includes("Free Korea") || hubHtml.includes("kp-tool-hub-grid"), "허브 그리드 렌더링 확인");
+  console.log("  ✅ Korea Plain 인터랙티브 도구 6종 + 허브 HTML/JS/JSON-LD 검증");
 
   console.log("\n✅ testKoreaplainAdsenseEngine 전체 통과");
 }
