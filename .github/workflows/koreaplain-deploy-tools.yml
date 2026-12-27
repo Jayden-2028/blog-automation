@@ -1,0 +1,42 @@
+# Korea Plain 인터랙티브 영문 유틸리티 도구 6종 + 허브 페이지 배포
+name: koreaplain-deploy-tools
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "실제 Blogger 고정 페이지 생성/갱신 및 Bing 제출"
+        type: boolean
+        default: false
+
+concurrency:
+  group: koreaplain-deploy-tools
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Run koreaplain:deploy-tools
+        env:
+          BLOGGER_CLIENT_ID: ${{ secrets.BLOGGER_CLIENT_ID }}
+          BLOGGER_CLIENT_SECRET: ${{ secrets.BLOGGER_CLIENT_SECRET }}
+          BLOGGER_REFRESH_TOKEN: ${{ secrets.BLOGGER_REFRESH_TOKEN }}
+          BLOGGER_BLOG_ID: ${{ secrets.BLOGGER_BLOG_ID }}
+          KSCENE_BLOGGER_BLOG_ID: ${{ secrets.KSCENE_BLOGGER_BLOG_ID || vars.KSCENE_BLOGGER_BLOG_ID }}
+          BING_WEBMASTER_API_KEY: ${{ secrets.BING_WEBMASTER_API_KEY }}
+          BING_SITE_URL: ${{ vars.BING_SITE_URL }}
+          INPUT_APPLY: ${{ inputs.apply }}
+        run: |
+          if [ "$INPUT_APPLY" = "true" ]; then
+            npm run koreaplain:deploy-tools -- --apply
+          else
+            npm run koreaplain:deploy-tools
+          fi

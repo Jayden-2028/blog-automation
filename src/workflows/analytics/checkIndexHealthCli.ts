@@ -50,12 +50,18 @@ async function checkSite(siteUrl: string, published: Map<string, string>): Promi
   let candidates = [...new Set([siteUrl, ...[...published.keys()].map(normalizePageUrl)])];
   if (trackOfSite(siteUrl) === "kscene" && KOREAPLAIN_BLOGGER_BLOG_ID) {
     try {
-      const liveRes = await new BloggerClient({ blogId: KOREAPLAIN_BLOGGER_BLOG_ID }).listLivePosts({ fetchBodies: false });
+      const [liveRes, pagesRes] = await Promise.all([
+        new BloggerClient({ blogId: KOREAPLAIN_BLOGGER_BLOG_ID }).listLivePosts({ fetchBodies: false }),
+        new BloggerClient({ blogId: KOREAPLAIN_BLOGGER_BLOG_ID }).listPages({ fetchBodies: false }),
+      ]);
       if (liveRes.ok && liveRes.posts.length > 0) {
         const homeUrl = "https://www.koreaplain.com/";
         const liveUrls = liveRes.posts.map((p) => normalizePageUrl(normalizeTkmUrl(p.url)));
-        candidates = [...new Set([homeUrl, ...liveUrls])];
-        console.log(`· Blogger LIVE ${liveRes.posts.length}편 기준 색인 점검(삭제된 구형 URL 제외)`);
+        const pageUrls = pagesRes.ok
+          ? pagesRes.pages.filter((p) => p.url).map((p) => normalizePageUrl(normalizeTkmUrl(p.url)))
+          : [];
+        candidates = [...new Set([homeUrl, ...liveUrls, ...pageUrls])];
+        console.log(`· Blogger LIVE ${liveRes.posts.length}편 + 페이지 ${pageUrls.length}건 기준 색인 점검(삭제된 구형 URL 제외)`);
       } else if (!liveRes.ok) {
         console.warn(`⚠️ Blogger LIVE 목록 조회 실패(기존 DB URL로 폴백): ${liveRes.error}`);
       }
