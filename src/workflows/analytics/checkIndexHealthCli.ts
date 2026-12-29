@@ -19,10 +19,23 @@ import { loadPublishedUrlToJobId } from "../../services/supabase/repositories/se
 import { BloggerClient } from "../../services/publish/blogger/BloggerClient.js";
 import { KOREAPLAIN_BLOGGER_BLOG_ID, normalizeTkmUrl } from "../../config/publishTargets.js";
 import { normalizePageUrl } from "./normalizeSearchRows.js";
-import { sendMessagesByTrack } from "./sendByTrack.js";
+import { sendMessagesByTrack, sendViaTelegram } from "./sendByTrack.js";
 import { belongsToSite, isSilsokSite, resolveSiteUrls, siteLabel, trackOfSite } from "./siteUrls.js";
 import { fetchSitemapUrls } from "./fetchSitemapUrls.js";
 import { buildHealthMessage, buildReport, classifyCoverage } from "./classifyIndexHealth.js";
+import { parseTrack } from "../../notifications/telegramTracks.js";
+import type { Track } from "../../notifications/telegramTracks.js";
+
+function resolveNotifyTrack(argv: readonly string[], env: NodeJS.ProcessEnv): Track | undefined {
+  const arg = argv.find((a) => a.startsWith("--track="))?.slice("--track=".length).trim();
+  const raw = (arg || env.INDEX_HEALTH_TELEGRAM_TRACK || "social").trim().toLowerCase();
+  if (raw === "auto") return undefined;
+  const parsed = parseTrack(raw);
+  if (!parsed) {
+    throw new Error(`유효하지 않은 색인 점검 봇 트랙: ${raw} (entertainment | social | kscene | scenepick | auto)`);
+  }
+  return parsed;
+}
 
 /** URL Inspection은 사이트당 하루 2,000건이다. 한 번에 이만큼만 본다(여유 있게). */
 const MAX_URLS = 200;
@@ -142,8 +155,14 @@ async function main(): Promise<void> {
     console.log("\n· --notify를 붙이면 텔레그램으로 보냅니다.");
     return;
   }
-  // 속성(=채널)마다 그 채널의 봇으로 보낸다. 한 곳이 실패해도 나머지는 계속 보낸다.
-  const result = await sendMessagesByTrack(outcomes.map((o) => ({ siteUrl: o.siteUrl, text: o.message })));
+  // 기본은 사회 이슈 봇(social)으로 전체 속성 결과를 통합 발송한다(--track=auto로 속성별 분리 가능).
+  const targetTrack = resolveNotifyTrack(process.argv, process.env);
+  const result = await sendMessagesByTrack(
+    outcomes.map((o) => ({ siteUrl: o.siteUrl, text: o.message })),
+    sendViaTelegram,
+    console,
+    targetTrack ? { forceTrack: targetTrack } : undefined
+  );
   console.log(`\n텔레그램 발송 ${result.sent}건 · 실패 ${result.failed}건`);
   if (result.failed > 0) process.exitCode = 1;
 }
