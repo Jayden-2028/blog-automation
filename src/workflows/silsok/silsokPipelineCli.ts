@@ -20,6 +20,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+import { BingWebmasterClient, normalizeSiteUrl } from "../../services/bing/BingWebmasterClient.js";
 import { dispatchGithubWorkflow } from "../../services/github/dispatchWorkflow.js";
 import { runGeminiText } from "../../services/llm/runGeminiText.js";
 import type { SilSokInlineKeyboard } from "./silsokTelegramHandler.js";
@@ -415,11 +416,23 @@ async function runDraft(dryRun: boolean): Promise<void> {
   await sendTelegramHtml(msgLines.join("\n"), replyMarkup);
 }
 
-type PrInfo = { state: string; title: string; url: string };
+type PrInfo = { state: string; title: string; url: string; files?: Array<{ path: string }> };
 
 function getPrInfo(prNumber: number): PrInfo {
-  const raw = runGh(["pr", "view", String(prNumber), "--json", "state,title,url"]);
+  const raw = runGh(["pr", "view", String(prNumber), "--json", "state,title,url,files"]);
   return JSON.parse(raw) as PrInfo;
+}
+
+function extractPublishedPostUrls(info: PrInfo): string[] {
+  const base = SITE_URL.replace(/\/$/, "");
+  const urls = new Set<string>([`${base}/`]);
+  for (const file of info.files ?? []) {
+    const match = /^sites\/silsok-note\/src\/content\/posts\/([^/]+)\.md$/.exec(file.path);
+    if (match) {
+      urls.add(`${base}/posts/${match[1]}/`);
+    }
+  }
+  return [...urls];
 }
 
 async function runPublish(dryRun: boolean): Promise<void> {
@@ -462,6 +475,21 @@ async function runPublish(dryRun: boolean): Promise<void> {
   } catch (err) {
     console.warn(`⚠️ silsok-deploy.yml dispatch 실패(수동 배포 필요): ${String(err)}`);
     deployNotice = "⚠️ 자동 배포 호출에 실패했습니다. GitHub Actions에서 <code>silsok-deploy</code>를 수동 실행해 주세요.";
+  }
+
+  // Bing URL 자동 제출 (BING_WEBMASTER_API_KEY가 없으면 조용히 건너뜀)
+  try {
+    const urls = extractPublishedPostUrls(info);
+    const bingRes = await new BingWebmasterClient().submitUrls(normalizeSiteUrl(SITE_URL), urls);
+    if ("ok" in bingRes && bingRes.ok) {
+      console.log(`🔎 [bing] 실속계산서 URL ${bingRes.submitted}건 제출 완료: ${urls.join(", ")}`);
+    } else if ("skipped" in bingRes) {
+      console.log(`ℹ️ [bing] 건너뜀 (${bingRes.skipped})`);
+    } else {
+      console.warn(`⚠️ [bing] 제출 실패(발행은 성공): ${bingRes.error}`);
+    }
+  } catch (err) {
+    console.warn(`⚠️ [bing] 제출 중 예외(발행은 성공): ${String(err)}`);
   }
 
   const tgMsg = [

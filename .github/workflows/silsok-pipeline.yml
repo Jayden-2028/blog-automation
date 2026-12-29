@@ -79,6 +79,7 @@ jobs:
           INPUT_SLUG: ${{ inputs.slug }}
           INPUT_PR_NUMBER: ${{ inputs.pr_number }}
           SILSOK_SITE_URL: ${{ vars.SILSOK_SITE_URL || 'https://silsokmoney.com' }}
+          BING_WEBMASTER_API_KEY: ${{ secrets.BING_WEBMASTER_API_KEY }}
         run: |
           if [ "$INPUT_MODE" = "draft" ]; then
             if [ -z "$INPUT_KEYWORD" ]; then
