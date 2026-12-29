@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://silsok-note.pages.dev/sitemap-index.xml
+Sitemap: https://silsokmoney.com/sitemap-index.xml

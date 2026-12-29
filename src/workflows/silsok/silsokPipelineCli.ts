@@ -32,7 +32,7 @@ import {
 } from "./silsokTopics.js";
 
 const POSTS_DIR = path.resolve(process.cwd(), "sites/silsok-note/src/content/posts");
-const SITE_URL = process.env.SILSOK_SITE_URL?.trim() || "https://silsok-note.pages.dev";
+const SITE_URL = process.env.SILSOK_SITE_URL?.trim() || "https://silsokmoney.com";
 
 function getArg(flag: string): string | undefined {
   const idx = process.argv.indexOf(flag);
@@ -343,7 +343,7 @@ async function runDraft(dryRun: boolean): Promise<void> {
     `- **카테고리:** ${CATEGORY_LABELS[category]} (\`${category}\`)`,
     `- **파일:** \`${relPath}\``,
     "",
-    "텔레그램 **[🚀 바로 발행]** 버튼 또는 GitHub Merge로 `silsok-note.pages.dev`에 배포할 수 있습니다.",
+    "텔레그램 **[🚀 바로 발행]** 버튼 또는 GitHub Merge로 `silsokmoney.com`에 배포할 수 있습니다.",
   ].join("\n");
 
   try {
