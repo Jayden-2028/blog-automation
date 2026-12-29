@@ -6,7 +6,8 @@ import { buildHealthMessage, buildReport, classifyCoverage } from "./classifyInd
 import { buildSiteMessage, buildWeeklyReport, siteOf } from "./weeklyReport.js";
 import type { PerfRow } from "./weeklyReport.js";
 import { mapGa4Rows } from "../../services/ga4/Ga4Client.js";
-import { belongsToSite, resolveSiteUrls, siteLabel, trackOfSite, withTkmAliases } from "./siteUrls.js";
+import { belongsToSite, isSilsokSite, resolveSiteUrls, siteLabel, trackOfSite, withTkmAliases } from "./siteUrls.js";
+import { extractLocUrls, fetchSitemapUrls } from "./fetchSitemapUrls.js";
 import { sendMessagesByTrack } from "./sendByTrack.js";
 import type { Track } from "../../notifications/telegramTracks.js";
 import type { SearchAnalyticsRow } from "../../services/searchConsole/SearchConsoleClient.js";
@@ -356,6 +357,8 @@ const POST = "https://whynowissue.blogspot.com/2026/09/blog-post_21.html";
   assert(trackOfSite("sc-domain:koreaplain.com") === "kscene", "koreaplain 도메인 속성 → 사용설명서");
   assert(trackOfSite("https://www.koreaplain.com/") === "kscene" && trackOfSite("koreaplain.com") === "kscene", "URL·표시 이름도 사용설명서");
   assert(trackOfSite("https://wooahpapa.tistory.com/") === "social" && trackOfSite("wooahpapa.tistory.com") === "social", "티스토리 → 사회");
+  assert(isSilsokSite("sc-domain:silsokmoney.com") && isSilsokSite("https://silsok-note.pages.dev/"), "silsok 호스트 판별");
+  assert(trackOfSite("sc-domain:silsokmoney.com") === "social" && trackOfSite("https://silsokmoney.com/") === "social", "silsokmoney → 사회 봇");
   assert(trackOfSite("https://blog.naver.com/whyissuenow") === "entertainment", "네이버 → 엔터(자리만 있다)");
   assert(trackOfSite("tkm") === "kscene" && trackOfSite("tistory") === "social", "GA4 라벨");
   // 옛 blogspot 주소(2026-10-28 전환 전 과거 데이터)도 같은 트랙.
@@ -411,6 +414,32 @@ const POST = "https://whynowissue.blogspot.com/2026/09/blog-post_21.html";
   assert(sentTracks.join("|") === "social", "실패 뒤에도 사회 봇 발송은 계속된다");
   assert(errors.length === 1 && errors[0].includes("boom"), "실패는 로그에 남는다");
   console.log("✅ 속성→트랙 매핑·트랙별 봇 발송 - 3채널·옛 blogspot·미상(기본 봇+경고)·부분 실패");
+}
+
+// --- 14. sitemap-index / sitemap.xml URL 수집 -------------------------------------------------
+{
+  const parsed = extractLocUrls(`<urlset><url><loc>https://silsokmoney.com/a/?x=1&amp;y=2</loc></url><url><loc>https://silsokmoney.com/a/?x=1&amp;y=2</loc></url></urlset>`);
+  assert(parsed.length === 1 && parsed[0] === "https://silsokmoney.com/a/?x=1&y=2", "엔티티 디코딩 + 중복 제거");
+
+  const fixtures: Record<string, string> = {
+    "https://silsokmoney.com/sitemap-index.xml": `<sitemapindex><sitemap><loc>https://silsokmoney.com/sitemap-0.xml</loc></sitemap></sitemapindex>`,
+    "https://silsokmoney.com/sitemap-0.xml": `<urlset><url><loc>https://silsokmoney.com/calculators/</loc></url><url><loc>https://silsokmoney.com/posts/a/</loc></url></urlset>`,
+  };
+  const fakeFetch = async (url: string) => ({
+    ok: url in fixtures,
+    status: url in fixtures ? 200 : 404,
+    text: async () => fixtures[url] ?? "",
+  });
+
+  const urls = await fetchSitemapUrls("https://silsokmoney.com", fakeFetch);
+  assert(
+    urls.join("|") === "https://silsokmoney.com/|https://silsokmoney.com/calculators/|https://silsokmoney.com/posts/a/",
+    `sitemap-index 재귀 수집 실패 (${urls.join("|")})`
+  );
+
+  const fallback = await fetchSitemapUrls("https://empty.example", async () => ({ ok: false, status: 404, text: async () => "" }));
+  assert(fallback.length === 1 && fallback[0] === "https://empty.example/", "실패 시 홈 URL 폴백");
+  console.log("✅ sitemap-index 재귀 수집·엔티티 디코딩·폴백 검증");
 }
 
 console.log("\n🎉 성과 수집 로직 테스트 통과");

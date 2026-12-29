@@ -20,7 +20,8 @@ import { BloggerClient } from "../../services/publish/blogger/BloggerClient.js";
 import { KOREAPLAIN_BLOGGER_BLOG_ID, normalizeTkmUrl } from "../../config/publishTargets.js";
 import { normalizePageUrl } from "./normalizeSearchRows.js";
 import { sendMessagesByTrack } from "./sendByTrack.js";
-import { belongsToSite, resolveSiteUrls, siteLabel, trackOfSite } from "./siteUrls.js";
+import { belongsToSite, isSilsokSite, resolveSiteUrls, siteLabel, trackOfSite } from "./siteUrls.js";
+import { fetchSitemapUrls } from "./fetchSitemapUrls.js";
 import { buildHealthMessage, buildReport, classifyCoverage } from "./classifyIndexHealth.js";
 
 /** URL Inspection은 사이트당 하루 2,000건이다. 한 번에 이만큼만 본다(여유 있게). */
@@ -68,6 +69,11 @@ async function checkSite(siteUrl: string, published: Map<string, string>): Promi
     } catch (error) {
       console.warn(`⚠️ Blogger LIVE 목록 조회 예외(기존 DB URL로 폴백): ${error instanceof Error ? error.message : String(error)}`);
     }
+  } else if (isSilsokSite(siteUrl)) {
+    const origin = `https://${siteLabel(siteUrl)}`;
+    const sitemapUrls = await fetchSitemapUrls(origin);
+    candidates = sitemapUrls.map(normalizePageUrl);
+    console.log(`· silsok 사이트맵(${origin}) 기준 ${candidates.length}건 색인 점검`);
   }
   const targets = candidates.filter((url) => belongsToSite(url, siteUrl)).slice(0, MAX_URLS);
   const skipped = candidates.length - targets.length;
