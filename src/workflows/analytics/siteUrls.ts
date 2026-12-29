@@ -77,6 +77,12 @@ function hostOfSite(site: string): string | null {
  * null을 기본 트랙으로 바꿔 보낼지는 호출자가 정한다(조용히 버리지 않는다 - sendByTrack.ts).
  * **새 채널·속성이 생기면 이 함수(호스트 규칙)와 위 GA4_LABEL_TRACKS(라벨)를 고친다.**
  */
+/** 실속계산서(SilSok Note) 사이트인가. */
+export function isSilsokSite(site: string): boolean {
+  const host = hostOfSite(site);
+  return host === "silsokmoney.com" || host === "silsok-note.pages.dev";
+}
+
 export function trackOfSite(site: string): Track | null {
   const label = GA4_LABEL_TRACKS[site.trim().toLowerCase()];
   if (label) return label;
@@ -84,6 +90,7 @@ export function trackOfSite(site: string): Track | null {
   const host = hostOfSite(site);
   if (!host) return null;
   if (isTkmUrl(`https://${host}/`)) return "kscene";
+  if (isSilsokSite(host)) return "social";
   if (host === "tistory.com" || host.endsWith(".tistory.com")) return "social";
   if (host === "naver.com" || host.endsWith(".naver.com")) return "entertainment";
   return null;
