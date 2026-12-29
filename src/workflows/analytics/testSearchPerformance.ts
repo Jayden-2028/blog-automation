@@ -413,7 +413,27 @@ const POST = "https://whynowissue.blogspot.com/2026/09/blog-post_21.html";
   const sentTracks: string[] = sentTo.map((x) => x.track);
   assert(sentTracks.join("|") === "social", "실패 뒤에도 사회 봇 발송은 계속된다");
   assert(errors.length === 1 && errors[0].includes("boom"), "실패는 로그에 남는다");
-  console.log("✅ 속성→트랙 매핑·트랙별 봇 발송 - 3채널·옛 blogspot·미상(기본 봇+경고)·부분 실패");
+
+  // forceTrack 옵션: 모든 속성을 지정된 봇(예: social)으로 경고 없이 통합 발송한다.
+  sentTo.length = 0;
+  warns.length = 0;
+  const forced = await sendMessagesByTrack(
+    [
+      { siteUrl: "sc-domain:koreaplain.com", text: "K" },
+      { siteUrl: "sc-domain:silsokmoney.com", text: "M" },
+      { siteUrl: "https://wooahpapa.tistory.com/", text: "T" },
+    ],
+    send,
+    quiet,
+    { forceTrack: "social" }
+  );
+  assert(forced.sent === 3 && forced.failed === 0, "강제 트랙 3건 모두 성공");
+  assert(
+    sentTo.map((x) => `${x.track}:${x.text}`).join("|") === "social:K|social:M|social:T",
+    `모든 속성이 social 봇으로 통합 발송돼야 한다 (${sentTo.map((x) => x.track).join(",")})`
+  );
+  assert(warns.length === 0, "forceTrack 사용 시 경고 없음");
+  console.log("✅ 속성→트랙 매핑·트랙별 봇 발송 - 3채널·옛 blogspot·미상(기본 봇+경고)·부분 실패·forceTrack");
 }
 
 // --- 14. sitemap-index / sitemap.xml URL 수집 -------------------------------------------------

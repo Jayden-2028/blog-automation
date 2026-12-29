@@ -19,17 +19,23 @@ export type TrackSendResult = { sent: number; failed: number };
 /** 실제 발송. 테스트는 이 자리에 가짜 함수를 주입한다. */
 export const sendViaTelegram: TrackSender = (track, messages) => TelegramNotifier.fromEnv(track).sendMessages(messages);
 
+export type SendByTrackOptions = {
+  /** 지정하면 모든 속성을 trackOfSite 분기 없이 이 트랙 봇으로 통합 발송한다. */
+  forceTrack?: Track;
+};
+
 export async function sendMessagesByTrack(
   items: readonly SiteMessage[],
   send: TrackSender = sendViaTelegram,
-  log: Pick<Console, "log" | "warn" | "error"> = console
+  log: Pick<Console, "log" | "warn" | "error"> = console,
+  options?: SendByTrackOptions
 ): Promise<TrackSendResult> {
   let sent = 0;
   let failed = 0;
 
   for (const item of items) {
     const label = siteLabel(item.siteUrl);
-    let track = trackOfSite(item.siteUrl);
+    let track = options?.forceTrack ?? trackOfSite(item.siteUrl);
     if (!track) {
       log.warn(`⚠️ 트랙 미상: ${label} → 기본 봇(${TRACK_LABEL[DEFAULT_TRACK]})으로 보냅니다. siteUrls.ts의 trackOfSite 매핑에 추가하세요.`);
       track = DEFAULT_TRACK;
