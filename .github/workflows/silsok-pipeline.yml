@@ -78,6 +78,7 @@ jobs:
           INPUT_CATEGORY: ${{ inputs.category }}
           INPUT_SLUG: ${{ inputs.slug }}
           INPUT_PR_NUMBER: ${{ inputs.pr_number }}
+          SILSOK_SITE_URL: ${{ vars.SILSOK_SITE_URL || 'https://silsokmoney.com' }}
         run: |
           if [ "$INPUT_MODE" = "draft" ]; then
             if [ -z "$INPUT_KEYWORD" ]; then

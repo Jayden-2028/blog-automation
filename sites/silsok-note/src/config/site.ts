@@ -6,9 +6,9 @@ export const SITE = {
   tagline: "세금·환급·지원금·고정비를 계산기와 기준표로 깔끔하게 정리하는 생활 금융 가이드",
   description:
     "연말정산·실업급여·퇴직금·전기요금·알뜰폰 등 놓치기 쉬운 돈과 제도를 정확한 공식 계산기와 2026년 최신 기준표로 확인하세요.",
-  defaultUrl: "https://silsok-note.pages.dev",
+  defaultUrl: "https://silsokmoney.com",
   author: "실속계산서 편집팀",
-  email: "contact@silsok-note.pages.dev",
+  email: "contact@silsokmoney.com",
 } as const;
 
 export const CATEGORIES: ReadonlyArray<{
