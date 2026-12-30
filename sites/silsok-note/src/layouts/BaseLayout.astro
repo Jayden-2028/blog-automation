@@ -36,6 +36,13 @@ const ldList = Array.isArray(jsonLd) ? jsonLd : jsonLd ? [jsonLd] : [];
     <link rel="alternate" type="application/rss+xml" title={`${SITE.name} RSS`} href="/rss.xml" />
     <meta name="msvalidate.01" content="3779DA7E6336C91034A4D6D8E068D43C" />
     <meta name="naver-site-verification" content="e6ddf946a7b3b72c4f490d6aee3c5da4d96c335e" />
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-4K5EK5CGQV"></script>
+    <script is:inline>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+      gtag('config', 'G-4K5EK5CGQV');
+    </script>
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content={ogType} />

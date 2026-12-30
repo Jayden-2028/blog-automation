@@ -361,6 +361,7 @@ const POST = "https://whynowissue.blogspot.com/2026/09/blog-post_21.html";
   assert(trackOfSite("sc-domain:silsokmoney.com") === "social" && trackOfSite("https://silsokmoney.com/") === "social", "silsokmoney → 사회 봇");
   assert(trackOfSite("https://blog.naver.com/whyissuenow") === "entertainment", "네이버 → 엔터(자리만 있다)");
   assert(trackOfSite("tkm") === "kscene" && trackOfSite("tistory") === "social", "GA4 라벨");
+  assert(trackOfSite("silsok") === "social", "GA4 라벨 silsok");
   // 옛 blogspot 주소(2026-10-28 전환 전 과거 데이터)도 같은 트랙.
   assert(trackOfSite("https://thekoreamanual.blogspot.com/") === "kscene" && trackOfSite("thekoreamanual.blogspot.com") === "kscene", "옛 blogspot → 사용설명서");
   // 모르는 속성·읽을 수 없는 값은 null(호출자가 기본 봇 + 경고).

@@ -56,6 +56,7 @@ export function withTkmAliases(urlToJobId: Map<string, string>): Map<string, str
 const GA4_LABEL_TRACKS: Readonly<Record<string, Track>> = {
   tkm: "kscene",
   tistory: "social",
+  silsok: "social",
   naver: "entertainment",
 };
 
