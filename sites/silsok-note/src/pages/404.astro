@@ -1,0 +1,22 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+---
+
+<BaseLayout
+  title="페이지를 찾을 수 없습니다"
+  description="요청하신 페이지가 이동되었거나 삭제되었습니다."
+  noindex={true}
+>
+  <section class="narrow card" style="margin:24px auto;text-align:center;padding:48px 24px">
+    <span class="badge" style="background:#64748b">404 Not Found</span>
+    <h1 style="font-size:28px;margin:14px 0 10px">페이지를 찾을 수 없습니다</h1>
+    <p style="color:#475569;margin:0 0 24px">
+      주소가 잘못 입력되었거나 페이지가 이동·삭제되었을 수 있습니다.<br />
+      아래 버튼에서 홈이나 무료 계산기로 이동해 보세요.
+    </p>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center">
+      <a href="/" class="btn btn-primary">홈으로 이동</a>
+      <a href="/calculators/" class="btn btn-outline">무료 계산기 보기</a>
+    </div>
+  </section>
+</BaseLayout>

@@ -7,6 +7,7 @@ export interface Props {
   description?: string;
   canonicalPath?: string;
   ogType?: "website" | "article";
+  noindex?: boolean;
   jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>;
 }
 
@@ -15,6 +16,7 @@ const {
   description = SITE.description,
   canonicalPath = Astro.url.pathname,
   ogType = "website",
+  noindex = false,
   jsonLd,
 } = Astro.props;
 
@@ -31,6 +33,7 @@ const ldList = Array.isArray(jsonLd) ? jsonLd : jsonLd ? [jsonLd] : [];
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
+    {noindex && <meta name="robots" content="noindex, follow" />}
     <link rel="canonical" href={canonicalUrl} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="alternate" type="application/rss+xml" title={`${SITE.name} RSS`} href="/rss.xml" />
