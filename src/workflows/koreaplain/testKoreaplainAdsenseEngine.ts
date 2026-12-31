@@ -21,6 +21,7 @@ import type { KoreaplainInfographicInput } from "../images/renderKoreaplainCardW
 import { generateKeywordSummaries } from "../keyword-notification/generateKeywordSummaries.js";
 import { loadKoreaplainGeminiSpecBundle, runKoreaplainGeminiWriter } from "../writing/runArticleJob.js";
 import { KOREA_TOOL_SPECS, buildKoreaToolHtml, buildKoreaToolsHubHtml } from "./koreaToolsPages.js";
+import { parseAiCuratedTopics } from "./curateKoreaplainTopicsWithAi.js";
 import { pickSeedsForDay } from "./koreaplainTopics.js";
 import { runKoreaplainTopicCollection } from "./runKoreaplainTopicCollection.js";
 
@@ -375,6 +376,54 @@ async function main() {
   );
   assert(hubHtml.includes("Free Korea") || hubHtml.includes("kp-tool-hub-grid"), "허브 그리드 렌더링 확인");
   console.log("  ✅ Korea Plain 인터랙티브 도구 6종 + 허브 HTML/JS/JSON-LD 검증");
+
+  // 11. AI 큐레이터(ai_curator) 라벨·차단·자동완성 우회 검증
+  assert.deepEqual(koreaplainLabelsFor({ seedQuery: "ai_curator:Arrival & Transit" }), ["Arrival & Transit"]);
+  assert.deepEqual(koreaplainLabelsFor({ seedQuery: "ai_curator:Everyday Korea" }), ["Everyday Korea"]);
+  assert.deepEqual(koreaplainLabelsFor({ seedQuery: "ai_curator:Food & Ordering" }), ["Food & Ordering"]);
+
+  const rawAiJson = [
+    "```json",
+    JSON.stringify([
+      { topic: "korea pocket wifi vs esim", pillar: "Arrival & Transit", reason: "차단 대상", score: 95 },
+      { topic: "does usps ship to south korea", pillar: "Everyday Korea", reason: "잡음 차단 대상", score: 92 },
+      { topic: "what is kimchi", pillar: "Food & Ordering", reason: "단순 정의 차단 대상", score: 90 },
+      { topic: "t-money refund fee at incheon airport", pillar: "Arrival & Transit", reason: "공항 현금 환불 수수료", toolConnection: "Incheon Airport to Seoul Transit Calculator", score: 91 },
+      { topic: "seoul station city airport terminal check in rules", pillar: "Arrival & Transit", reason: "2026 항공사 조건", score: 87 },
+      { topic: "wowpass vs namane card foreign card top up", pillar: "Everyday Korea", reason: "수수료 비교", score: 89 },
+      { topic: "olive young instant tax refund minimum purchase", pillar: "Everyday Korea", reason: "즉시환급 한도", toolConnection: "Korea VAT Tax Refund Calculator", score: 88 },
+      { topic: "korean restaurant kiosk foreign card payment guide", pillar: "Food & Ordering", reason: "무인 키오스크 결제 오류", score: 86 },
+      { topic: "how to split bill in korean bbq restaurant", pillar: "Food & Ordering", reason: "더치페이", toolConnection: "Korean Restaurant Bill Split & No-Tip Calculator", score: 84 },
+    ]),
+    "```",
+  ].join("\n");
+  const parsedAi = parseAiCuratedTopics(rawAiJson);
+  assert.equal(parsedAi.length, 6, `차단 3건 제거 후 6건 남아야 함 (실제 ${parsedAi.length})`);
+
+  let autocompleteCalls = 0;
+  let redditCalls = 0;
+  const aiDryResult = await runKoreaplainTopicCollection({
+    mode: "ai_curator",
+    dryRun: true,
+    topicsPerRun: 5,
+    loadLiveTitles: async () => ["How to Use T-money in Seoul"],
+    loadExistingTopics: async () => [],
+    fetchSuggestions: async () => {
+      autocompleteCalls += 1;
+      return [];
+    },
+    fetchRedditTitles: async () => {
+      redditCalls += 1;
+      return [];
+    },
+    curateWithAi: async () => ({ ok: true, text: rawAiJson, groundingCount: 4 }),
+    log: () => {},
+  });
+  assert.equal(aiDryResult.status, "dry_run");
+  assert.equal(aiDryResult.topics.length, 5, "AI 큐레이터 최종 5건 선정");
+  assert.equal(autocompleteCalls, 0, "ai_curator 모드에서 자동완성 호출 0회");
+  assert.equal(redditCalls, 0, "ai_curator 모드에서 레딧 호출 0회");
+  console.log("  ✅ AI 큐레이터(ai_curator) 라벨·차단·자동완성/레딧 우회 검증");
 
   console.log("\n✅ testKoreaplainAdsenseEngine 전체 통과");
 }
