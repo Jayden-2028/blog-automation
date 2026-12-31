@@ -74,6 +74,21 @@ export function resolveScheduled(cron: string, scheduledTime: number): Scheduled
     const hour = new Date(scheduledTime).getUTCHours();
     return KEYWORD_BY_UTC_HOUR[hour] ?? null;
   }
+  if (cron === "30 0 * * *") {
+    const date = new Date(scheduledTime);
+    const dayOfMonth = date.getUTCDate();
+    const dayOfWeek = date.getUTCDay();
+    const targets: ScheduledDispatch[] = [...(SINGLE_CRONS[cron] ?? [])];
+    // 매 3일(매월 1·4·7·10·13·16·19·22·25·28·31일 09:30 KST) 색인 점검 단독 실행 (주간 리포트 중복 방지)
+    if (dayOfMonth % 3 === 1) {
+      targets.push({ workflow: "analytics-index-health.yml", inputs: { skip_weekly_report: "true" } });
+    }
+    // 매주 월·수·금 09:30 KST 실속계산서 키워드 제안 카드 발송
+    if (dayOfWeek === 1 || dayOfWeek === 3 || dayOfWeek === 5) {
+      targets.push({ workflow: "silsok-pipeline.yml", inputs: { mode: "propose" } });
+    }
+    return targets;
+  }
   return SINGLE_CRONS[cron] ?? null;
 }
 

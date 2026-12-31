@@ -9,7 +9,7 @@ on:
       properties:
         description: "라벨:숫자속성ID 콤마 목록"
         required: false
-        default: "tkm:557900208,tistory:558030120"
+        default: "tkm:557900208,tistory:558030120,silsok:571957741"
         type: string
       days:
         description: "어제까지 며칠치"
@@ -33,6 +33,8 @@ jobs:
       - run: npm ci
       - name: Run analytics:ga4 (preview)
         env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           GSC_SERVICE_ACCOUNT_JSON: ${{ secrets.GSC_SERVICE_ACCOUNT_JSON }}
           GA4_PROPERTY_IDS: ${{ inputs.properties || vars.GA4_PROPERTY_IDS }}
         run: npm run analytics:ga4 -- --days=${{ inputs.days || '3' }}
