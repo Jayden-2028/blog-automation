@@ -166,16 +166,16 @@ async function main(): Promise<void> {
   assert(none.failed.length === 2 && none.checks.every((c) => !c.verdict.ok && c.verdict.reason === "no_completed_run"), "기록이 없으면 전부 실패여야 한다");
   console.log("  ✅ 기록 없음 → 두 job 모두 no_completed_run");
 
-  // 10-2) 사용설명서(dayOffset -1): 오늘 run이 있어도(watchdog이 늦게 돌 때) 전날 run이 없어도 안 되고,
-  //       전날 run이 없고 이틀 전 run뿐이면 경보여야 한다. 실패한 전날 run도 돌았다고 치지 않는다.
-  const koreaplainPrevPrev = kindRun("kscene_topic", "2026-10-03T12:05:00Z", 180);
-  const staleKoreaplain = evaluateWatchdogByJob([social, entEvening, entNoon, entMorning, koreaplainPrevPrev], JOB_NOW);
-  assert(!staleKoreaplain.ok && staleKoreaplain.failed.length === 1 && staleKoreaplain.failed[0].job.kind === "kscene_topic", "전날 koreaplain 수집이 없으면 사용설명서만 경보");
-  const koreaplainToday = kindRun("kscene_topic", "2026-10-05T12:05:00Z", 205);
-  assert(evaluateWatchdogByJob([social, entEvening, entNoon, entMorning, koreaplainToday], JOB_NOW).ok, "오늘 koreaplain run이 이미 있어도(지연 실행) 정상");
+  // 10-2) 사용설명서(화·목·토 주 3회, dayOffset -3): 토→화 최대 3일 간격이므로 3일 전 완료 run까지는 정상,
+  //       4일 전 run뿐이거나 실패한 run만 있으면 경보여야 한다.
+  const koreaplain4DaysAgo = kindRun("kscene_topic", "2026-10-01T12:05:00Z", 180);
+  const staleKoreaplain = evaluateWatchdogByJob([social, entEvening, entNoon, entMorning, koreaplain4DaysAgo], JOB_NOW);
+  assert(!staleKoreaplain.ok && staleKoreaplain.failed.length === 1 && staleKoreaplain.failed[0].job.kind === "kscene_topic", "4일 전 koreaplain 수집뿐이면 사용설명서만 경보");
+  const koreaplain3DaysAgo = kindRun("kscene_topic", "2026-10-02T12:05:00Z", 205);
+  assert(evaluateWatchdogByJob([social, entEvening, entNoon, entMorning, koreaplain3DaysAgo], JOB_NOW).ok, "3일 전 koreaplain 완료 run이면 정상(화·목·토 간격)");
   const koreaplainFailed = kindRun("kscene_topic", "2026-10-04T12:05:00Z", 191, undefined, { status: "failed" });
   assert(!evaluateWatchdogByJob([social, entEvening, entNoon, entMorning, koreaplainFailed], JOB_NOW).ok, "실패한 koreaplain run은 돌았다고 치지 않는다");
-  console.log("  ✅ 사용설명서는 전날 수집일 이후 완료 run을 요구(같은 시각 발화라 오늘분은 기다리지 않음)");
+  console.log("  ✅ 사용설명서(화·목·토)는 최근 3일 이내 완료 run을 요구(거짓 경보 방지)");
 
   // 11) 예약이 지연돼 자정을 넘겨 돌아도(02:42 KST) 전날 run은 같은 수집일이라 ok여야 한다. 실제 사고 값 기준.
   const delayed = new Date("2026-10-05T17:42:25Z"); // KST 10-06 02:42

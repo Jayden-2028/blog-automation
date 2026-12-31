@@ -47,6 +47,7 @@ import type { SendKeywordNotificationResult } from "../../types/keywordNotificat
 import { KOREAPLAIN_TRACK } from "../../config/koreaplainTrack.js";
 import { koreaplainJobTopics, koreaplainProposalRuns } from "./koreaplainExistingTopics.js";
 import { buildDishCandidate, dishBlocklist, isBlockedDish, selectDishes } from "./koreaplainDishes.js";
+import { runAiCuratorCollection, type AiCuratorInvokeResult } from "./curateKoreaplainTopicsWithAi.js";
 
 export const KOREAPLAIN_JOB_KIND = "kscene_topic";
 
@@ -82,6 +83,9 @@ export type RunKoreaplainTopicCollectionOptions = {
    * 인자는 제안 기억 기간(일) - 음식 모드는 foodProposalMemoryDays, 생활 모드는 proposalMemoryDays.
    */
   loadExistingTopics?: (proposalMemoryDays: number) => Promise<string[] | ExistingTopicsResult>;
+  /** AI 큐레이터 모드(ai_curator) 테스트 주입용. */
+  curateWithAi?: (prompt: string) => Promise<AiCuratorInvokeResult>;
+  loadLiveTitles?: () => Promise<string[]>;
   /** 저장·알림. 테스트 주입. */
   save?: typeof saveRankingHistory;
   notify?: typeof sendKeywordNotification;
@@ -253,6 +257,19 @@ export async function runKoreaplainTopicCollection(
   const notify = options.notify ?? sendKeywordNotification;
 
   const mode = options.mode ?? KOREAPLAIN_TOPIC_CONFIG.topicMode;
+  if (mode === "ai_curator") {
+    return runAiCuratorCollection({
+      now,
+      topicsPerRun: options.topicsPerRun ?? KOREAPLAIN_TOPIC_CONFIG.topicsPerRun,
+      dryRun: Boolean(options.dryRun),
+      loadExisting,
+      loadLiveTitles: options.loadLiveTitles,
+      curateWithAi: options.curateWithAi,
+      save,
+      notify,
+      log,
+    });
+  }
   if (mode === "food") {
     return runFoodDishCollection(options, { now, dayIndex, log, delayMs, fetchSuggestions, loadExisting, save, notify });
   }

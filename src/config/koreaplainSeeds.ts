@@ -568,11 +568,12 @@ export const KOREAPLAIN_ADSENSE_PILLAR_SEEDS: readonly KoreaplainSeed[] = [
  * 주제 선정 모드(2026-11-25, 2026-12-15 adsense_pillars 추가).
  * 기본 `food`(기존 테스트/운영 호환). `KSCENE_TOPIC_MODE=legacy` 또는 `KSCENE_TOPIC_MODE=adsense_pillars`로 전환.
  */
-export type KoreaplainTopicMode = "food" | "legacy" | "adsense_pillars";
+export type KoreaplainTopicMode = "food" | "legacy" | "adsense_pillars" | "ai_curator";
 export const KOREAPLAIN_TOPIC_MODE: KoreaplainTopicMode = (() => {
   const raw = process.env.KSCENE_TOPIC_MODE?.trim().toLowerCase();
   if (raw === "legacy") return "legacy";
   if (raw === "adsense_pillars") return "adsense_pillars";
+  if (raw === "ai_curator") return "ai_curator";
   return "food";
 })();
 
@@ -615,8 +616,16 @@ export const KOREAPLAIN_DEFAULT_LABEL: KoreaplainLabel = "Living in Korea";
  *  - 시드가 없는 봇 직접 입력 job(2026-11-21~)은 음식 모드에서 keyword가 음식 주제면 "Food & Dining" + 문구로 정한 하위 라벨.
  *  - 그 밖(시드가 바뀐 옛 job 등)은 기본 라벨 하나. 옛 글의 라벨은 바뀌지 않는다.
  */
+export const AI_CURATOR_SEED_PREFIX = "ai_curator:";
+
 export function koreaplainLabelsFor(job: { seedQuery?: string | null; keyword?: string | null; directInput?: boolean }): string[] {
   const seed = job.seedQuery ?? "";
+  if (seed.startsWith(AI_CURATOR_SEED_PREFIX)) {
+    const candidate = seed.slice(AI_CURATOR_SEED_PREFIX.length).trim();
+    if ((KOREAPLAIN_PILLAR_LABELS as readonly string[]).includes(candidate)) {
+      return [candidate];
+    }
+  }
   const pillar = KOREAPLAIN_PILLAR_BY_SEED[seed];
   if (pillar) return [pillar];
   const label = KOREAPLAIN_LABEL_BY_SEED[seed];

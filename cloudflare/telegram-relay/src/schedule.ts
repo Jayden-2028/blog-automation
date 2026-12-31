@@ -71,7 +71,16 @@ const SINGLE_CRONS: Record<string, ScheduledDispatch[]> = {
 /** 알 수 없는 cron이면 null(호출자가 던진다). 알지만 할 일이 없으면 빈 배열. */
 export function resolveScheduled(cron: string, scheduledTime: number): ScheduledDispatch[] | null {
   if (cron === KEYWORD_CRON) {
-    const hour = new Date(scheduledTime).getUTCHours();
+    const date = new Date(scheduledTime);
+    const hour = date.getUTCHours();
+    // 21:00 KST(12 UTC): 사용설명서(Korea Plain) AI 큐레이션은 화·목·토 주 3회만 발화하고 watchdog은 매일 돈다.
+    if (hour === 12) {
+      const dow = date.getUTCDay();
+      if (dow === 2 || dow === 4 || dow === 6) {
+        return [{ workflow: "kscene-topic.yml" }, { workflow: "watchdog.yml", catchUp: false }];
+      }
+      return [{ workflow: "watchdog.yml", catchUp: false }];
+    }
     return KEYWORD_BY_UTC_HOUR[hour] ?? null;
   }
   if (cron === "30 0 * * *") {

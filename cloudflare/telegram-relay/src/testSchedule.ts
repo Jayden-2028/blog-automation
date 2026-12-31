@@ -12,7 +12,11 @@ assert(JSON.stringify(wf(KEYWORD_CRON, 9)) === '["entertainment-keyword.yml:even
 assert(JSON.stringify(wf(KEYWORD_CRON, 10)) === '["entertainment-hot-star.yml"]', "10 UTC 핫이슈 스타 Top 5(알림 전용)");
 // 2026-11-21 사회 키워드 수집 중단: 11 UTC는 빈 배열(null이면 "모르는 시각" 오류 로그가 매일 남는다).
 assert(JSON.stringify(wf(KEYWORD_CRON, 11)) === '[]', "11 UTC 사회 수집은 멈춤(빈 배열)");
-assert(JSON.stringify(wf(KEYWORD_CRON, 12)) === '["kscene-topic.yml","watchdog.yml"]', "12 UTC 사용설명서 수집 + watchdog 동시 발화(개편3)");
+assert(JSON.stringify(wf(KEYWORD_CRON, 12)) === '["kscene-topic.yml","watchdog.yml"]', "12 UTC 화요일 사용설명서 수집 + watchdog 동시 발화(개편3)");
+assert(
+  JSON.stringify(resolveScheduled(KEYWORD_CRON, Date.UTC(2026, 9, 7, 12))?.map((t) => t.workflow)) === '["watchdog.yml"]',
+  "12 UTC 수요일은 watchdog만 발화(화·목·토 주 3회)"
+);
 assert(resolveScheduled(KEYWORD_CRON, at(5)) === null, "등록 안 된 시각은 null");
 assert(JSON.stringify(wf("30 0 * * *", 0)) === '["analytics-search.yml","kscene-image-health.yml"]', "analytics-search + 이미지 점검(티스토리 적립은 2026-11-21 중단)");
 // 동승 주기 점검(2026-12-31): 매 3일(1·4·7·...) 색인 점검 단독, 월·수·금 silsok 제안
