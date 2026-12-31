@@ -25,13 +25,21 @@ import { pickSeedsForDay } from "./koreaplainTopics.js";
 import { runKoreaplainTopicCollection } from "./runKoreaplainTopicCollection.js";
 
 async function main() {
-  // 1. 3대 필러 시드 검증
+  // 1. 3대 필러 시드 검증 (필러당 35개 = 105개, 중복 0건)
   assert.equal(KOREAPLAIN_PILLAR_LABELS.length, 3);
-  assert.equal(KOREAPLAIN_ADSENSE_PILLAR_SEEDS.length, 45);
+  assert.equal(KOREAPLAIN_ADSENSE_PILLAR_SEEDS.length, 105);
+  assert.equal(new Set(KOREAPLAIN_ADSENSE_PILLAR_SEEDS.map((s) => s.query)).size, 105);
+  for (const pillar of KOREAPLAIN_PILLAR_LABELS) {
+    assert.equal(
+      KOREAPLAIN_ADSENSE_PILLAR_SEEDS.filter((s) => s.pillarLabel === pillar).length,
+      35,
+      `${pillar} 시드 개수는 35개여야 함`
+    );
+  }
   assert.deepEqual(koreaplainLabelsFor({ seedQuery: "incheon airport to seoul" }), ["Arrival & Transit"]);
   assert.deepEqual(koreaplainLabelsFor({ seedQuery: "korean pharmacy otc medicine" }), ["Everyday Korea"]);
   assert.deepEqual(koreaplainLabelsFor({ seedQuery: "how to order korean kiosk" }), ["Food & Ordering"]);
-  console.log("  ✅ 3대 필러 45개 시드 및 라벨 매핑 검증");
+  console.log("  ✅ 3대 필러 105개 시드(필러당 35개) 및 라벨 매핑 검증");
 
   // 2. Gemini 집필 스위치 검증
   assert.equal(parseKoreaplainWritingProvider(undefined), "claude");
